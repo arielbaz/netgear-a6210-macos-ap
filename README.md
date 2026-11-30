@@ -83,3 +83,11 @@ use only channels allowed where you are.
 ## License
 
 GPL-3.0-or-later, as mt76-osx. Components keep their own licenses (`LICENSES/`).
+
+## Network settings / Internet Sharing: not working
+
+The adapter does **not** appear in macOS Network settings or Internet Sharing.
+A DriverKit experiment (publishing the interface when the extension starts)
+crashed in a loop and caused a kernel panic on the test Mac. It was never
+committed here. Do not rely on the DriverKit extension of this fork; the access
+point does not need it.

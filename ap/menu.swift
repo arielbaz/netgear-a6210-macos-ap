@@ -121,7 +121,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add(L("Nom et mot de passe…", "Name and password…"), #selector(settings), "key")
         m.addItem(.separator())
         add(sta ? L("Arrêter la carte Wi-Fi", "Stop Wi-Fi card") : L("Utiliser comme 2e carte Wi-Fi", "Use as second Wi-Fi card"), sta ? #selector(stopClient) : #selector(startClient), sta ? "wifi.slash" : "wifi")
-        if sta { add(L("Choisir un réseau…", "Choose a network…"), #selector(networks), "list.bullet") }
+        if sta && FileManager.default.fileExists(atPath: "/Applications/MT76.app") { add(L("Choisir un réseau…", "Choose a network…"), #selector(networks), "list.bullet") }
         m.addItem(.separator())
         add(french ? "English" : "Français", #selector(language), "globe")
         add(L("Voir le journal", "View log"), #selector(log), "doc.text")
