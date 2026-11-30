@@ -99,6 +99,20 @@ struct MT76Ethernet_IVars {
 };
 
 /*
+ * The one radio, for the queue callbacks. macOS can invoke a completion
+ * callback with a null refCon when the queue is kicked from inside another
+ * callback, so the callbacks fall back on this pointer.
+ */
+static MT76Ethernet_IVars *g_ivars;
+
+static MT76Ethernet_IVars *ivarsOf(void *refCon)
+{
+	MT76Ethernet_IVars *iv = static_cast<MT76Ethernet_IVars *>(refCon);
+
+	return iv && iv->lock ? iv : g_ivars;
+}
+
+/*
  * The wait to complete if frames are queued for the daemon, or an empty one.
  * Lock held; the caller completes it after unlocking.
  */
@@ -114,9 +128,11 @@ static uint32_t transmitDequeue(OSObject *, IOUserNetworkPacketQueue *,
 				IOUserNetworkPacket **packets, uint32_t count,
 				void *refCon)
 {
-	MT76Ethernet_IVars *iv = static_cast<MT76Ethernet_IVars *>(refCon);
+	MT76Ethernet_IVars *iv = ivarsOf(refCon);
 	uint32_t taken = 0;
 
+	if (!iv || !packets)
+		return 0;
 	IOLockLock(iv->lock);
 	for (; taken < count; taken++) {
 		IOUserNetworkPacket *p = packets[taken];
@@ -140,7 +156,7 @@ static uint32_t transmitDequeue(OSObject *, IOUserNetworkPacketQueue *,
 	IOLockUnlock(iv->lock);
 
 	ready.complete();
-	if (taken)
+	if (taken && iv->txCompletion)
 		iv->txCompletion->requestEnqueue();
 	return taken;
 }
@@ -149,10 +165,13 @@ static uint32_t transmitComplete(OSObject *, IOUserNetworkPacketQueue *,
 				 IOUserNetworkPacket **packets, uint32_t room,
 				 void *refCon)
 {
-	MT76Ethernet_IVars *iv = static_cast<MT76Ethernet_IVars *>(refCon);
+	MT76Ethernet_IVars *iv = ivarsOf(refCon);
+	uint32_t n = 0;
 
+	if (!iv || !packets || !room)
+		return 0;
 	IOLockLock(iv->lock);
-	uint32_t n = iv->txDone.pop(packets, room);
+	n = iv->txDone.pop(packets, room);
 	IOLockUnlock(iv->lock);
 	return n;
 }
@@ -162,9 +181,11 @@ static uint32_t receiveSubmit(OSObject *, IOUserNetworkPacketQueue *,
 			      IOUserNetworkPacket **packets, uint32_t count,
 			      void *refCon)
 {
-	MT76Ethernet_IVars *iv = static_cast<MT76Ethernet_IVars *>(refCon);
+	MT76Ethernet_IVars *iv = ivarsOf(refCon);
 	uint32_t n = 0;
 
+	if (!iv || !packets)
+		return 0;
 	IOLockLock(iv->lock);
 	while (n < count && iv->rxFree.push(packets[n]))
 		n++;
@@ -176,10 +197,13 @@ static uint32_t receiveComplete(OSObject *, IOUserNetworkPacketQueue *,
 				IOUserNetworkPacket **packets, uint32_t room,
 				void *refCon)
 {
-	MT76Ethernet_IVars *iv = static_cast<MT76Ethernet_IVars *>(refCon);
+	MT76Ethernet_IVars *iv = ivarsOf(refCon);
+	uint32_t n = 0;
 
+	if (!iv || !packets || !room)
+		return 0;
 	IOLockLock(iv->lock);
-	uint32_t n = iv->rxDone.pop(packets, room);
+	n = iv->rxDone.pop(packets, room);
 	IOLockUnlock(iv->lock);
 	return n;
 }
@@ -192,11 +216,16 @@ bool MT76Ethernet::init()
 	if (!ivars)
 		return false;
 	ivars->lock = IOLockAlloc();
-	return ivars->lock != nullptr;
+	if (!ivars->lock)
+		return false;
+	g_ivars = ivars;
+	return true;
 }
 
 void MT76Ethernet::free()
 {
+	if (ivars == g_ivars)
+		g_ivars = nullptr;
 	if (ivars) {
 		OSSafeReleaseNULL(ivars->txSubmission);
 		OSSafeReleaseNULL(ivars->txCompletion);
