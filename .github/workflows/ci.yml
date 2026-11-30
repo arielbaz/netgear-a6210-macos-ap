@@ -62,7 +62,8 @@ jobs:
           DESTDIR="$stage/root" "$installer"
           test -x "$stage/root/usr/local/mt76/libexec/mt76wland"
           test -f "$stage/root/usr/local/mt76/share/mt76/firmware/mt7662.bin"
-          plutil -lint "$stage/root/Library/LaunchDaemons/org.mt76osx.mt76d.plist"
+          plutil -lint "$stage/root/Library/LaunchDaemons/org.mt76osx.mt76d.plist" \
+            "$stage/root/Library/LaunchAgents/org.mt76osx.menubar.plist"
           "$stage/root/usr/local/mt76/bin/mt76ctl" --help >/dev/null
           codesign --verify "$stage/root/Applications/MT76.app"
           for b in libexec/mt76wland libexec/mt76cli bin/mt76ctl; do

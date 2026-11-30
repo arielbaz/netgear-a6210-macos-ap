@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Starts the menu bar app at every login. Quitting it keeps it closed until the next login. -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>org.mt76osx.menubar</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Applications/MT76.app/Contents/MacOS/MT76</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>LimitLoadToSessionType</key>
+	<string>Aqua</string>
+	<key>ProcessType</key>
+	<string>Interactive</string>
+</dict>
+</plist>

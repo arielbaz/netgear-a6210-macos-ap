@@ -31,7 +31,8 @@ install -m 755 build/mt76wland build/mt76cli "$P/libexec/"
 install -m 755 app/.build/release/mt76ctl "$P/bin/mt76ctl"
 install -m 755 scripts/mt76-up.sh "$P/bin/mt76-up"
 install -m 644 firmware/*.bin "$P/share/mt76/firmware/"
-install -m 644 packaging/org.mt76osx.mt76d.plist packaging/mt76.newsyslog.conf \
+install -m 644 packaging/org.mt76osx.mt76d.plist packaging/org.mt76osx.menubar.plist \
+	packaging/mt76.newsyslog.conf \
 	"$P/share/mt76/"
 install -m 755 scripts/uninstall.sh "$P/share/mt76/uninstall.sh"
 cp -R LICENSE LICENSES README.md "$P/share/mt76/"

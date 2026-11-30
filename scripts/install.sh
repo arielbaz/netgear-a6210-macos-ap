@@ -8,13 +8,15 @@
 #                                  nothing is started (used by the tests)
 #
 # Files: /usr/local/mt76 (programs and firmware), /usr/local/bin/mt76ctl,
-# /Library/LaunchDaemons/org.mt76osx.mt76d.plist, /etc/newsyslog.d/mt76.conf
-# and /Applications/MT76.app. Saved networks go to /usr/local/etc/mt76.
+# /Library/LaunchDaemons/org.mt76osx.mt76d.plist, /etc/newsyslog.d/mt76.conf,
+# /Applications/MT76.app and /Library/LaunchAgents/org.mt76osx.menubar.plist
+# (the menu bar app at every login). Saved networks go to /usr/local/etc/mt76.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PREFIX=/usr/local/mt76
 LABEL=org.mt76osx.mt76d
+AGENT=org.mt76osx.menubar
 DESTDIR="${DESTDIR:-}"
 start=1
 
@@ -88,7 +90,24 @@ if [ -d "$HERE/MT76.app" ]; then
 	ditto "$HERE/MT76.app" "$(dest /Applications/MT76.app)"
 	xattr -dr com.apple.quarantine "$(dest /Applications/MT76.app)" 2>/dev/null || true
 	owned "$(dest /Applications/MT76.app)"
+	mkdir -p "$(dest /Library/LaunchAgents)"
+	install -m 644 "$HERE/payload/share/mt76/$AGENT.plist" \
+		"$(dest /Library/LaunchAgents/$AGENT.plist)"
+	owned "$(dest /Library/LaunchAgents/$AGENT.plist)"
 fi
+
+# Starts (or restarts, after an update) the menu bar app for whoever is
+# logged in at the screen. Later logins start it through the agent.
+start_menu_bar() {
+	local user uid
+	user="$(stat -f %Su /dev/console)"
+	[ -n "$user" ] && [ "$user" != root ] && [ "$user" != loginwindow ] || return 0
+	uid="$(id -u "$user")"
+	launchctl bootout "gui/$uid/$AGENT" 2>/dev/null || true
+	pkill -U "$uid" -f /Applications/MT76.app/Contents/MacOS/MT76 2>/dev/null || true
+	launchctl bootstrap "gui/$uid" "/Library/LaunchAgents/$AGENT.plist" 2>/dev/null ||
+		echo "open /Applications/MT76.app for the menu bar icon"
+}
 
 if [ -n "$DESTDIR" ] || [ "$start" = 0 ]; then
 	echo "installed; not started"
@@ -99,6 +118,7 @@ fi
 
 launchctl bootstrap system "/Library/LaunchDaemons/$LABEL.plist"
 launchctl enable "system/$LABEL"
+[ -d /Applications/MT76.app ] && start_menu_bar
 echo "started; it waits for the adapter and starts again after each boot"
 cat <<EOF
 
@@ -106,6 +126,6 @@ Next:
   mt76ctl scan
   mt76ctl connect "Your network"    (asks for the password)
   mt76ctl status
-or open /Applications/MT76.app for a menu bar icon.
+or use the Wi-Fi icon that MT76 puts in the menu bar.
 Log: /var/log/mt76.log    Remove: sudo $PREFIX/share/mt76/uninstall.sh
 EOF

@@ -25,8 +25,8 @@ mt76ctl status
 ```
 
 `install.sh` puts the programs in `/usr/local/mt76`, `mt76ctl` in
-`/usr/local/bin`, the menu bar app in `/Applications/MT76.app`, and starts a
-system service (`org.mt76osx.mt76d`) that waits for the adapter and starts at
+`/usr/local/bin`, the menu bar app in `/Applications/MT76.app` (started now and
+at every login), and starts a system service (`org.mt76osx.mt76d`) that waits for the adapter and starts at
 every boot. The log is `/var/log/mt76.log`. To remove everything:
 `sudo /usr/local/mt76/share/mt76/uninstall.sh` (add `--purge` to delete saved
 networks too).

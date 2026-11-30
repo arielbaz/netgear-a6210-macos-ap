@@ -18,7 +18,12 @@ done
 [ "$(id -u)" = 0 ] || { echo "run it with sudo" >&2; exit 1; }
 
 launchctl bootout "system/$LABEL" 2>/dev/null || true
-rm -f "/Library/LaunchDaemons/$LABEL.plist" /etc/newsyslog.d/mt76.conf
+console="$(stat -f %Su /dev/console)"
+if [ -n "$console" ] && [ "$console" != root ] && id -u "$console" >/dev/null 2>&1; then
+	launchctl bootout "gui/$(id -u "$console")/org.mt76osx.menubar" 2>/dev/null || true
+fi
+rm -f "/Library/LaunchDaemons/$LABEL.plist" /etc/newsyslog.d/mt76.conf \
+	/Library/LaunchAgents/org.mt76osx.menubar.plist
 if [ "$(readlink /usr/local/bin/mt76ctl 2>/dev/null)" = "$PREFIX/bin/mt76ctl" ]; then
 	rm -f /usr/local/bin/mt76ctl
 fi
