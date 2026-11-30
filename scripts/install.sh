@@ -24,11 +24,13 @@ AGENT=org.mt76osx.menubar
 DESTDIR="${DESTDIR:-}"
 start=1
 from_app=0
+app_arg=""
 
 for arg in "$@"; do
 	case "$arg" in
 	--no-start) start=0 ;;
 	--from-app) from_app=1 ;;
+	--app=*) app_arg="${arg#--app=}" ;;
 	-h | --help) sed -n '3,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 	*) echo "unknown option: $arg (see --help)" >&2; exit 64 ;;
 	esac
@@ -41,8 +43,9 @@ fail() { echo "install: $*" >&2; exit 1; }
 if [ "$from_app" = 1 ]; then
 	PAYLOAD="$HERE/payload"
 	APP_SRC=""
-	# Contents/Resources/driver -> the app
-	app_dir="$(cd "$HERE/../../.." && pwd)"
+	# The app's own location: given by the app, which runs a checked copy of
+	# itself from a temporary folder; otherwise Contents/Resources/driver -> app.
+	app_dir="${app_arg:-$(cd "$HERE/../../.." && pwd)}"
 else
 	PAYLOAD="$HERE/MT76.app/Contents/Resources/driver/payload"
 	APP_SRC="$HERE/MT76.app"

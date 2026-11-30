@@ -1,9 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import Foundation
+import Security
 
 /// Installs or updates the driver service from the copy embedded in a release
 /// build of the app (Contents/Resources/driver), asking for an administrator
 /// password through macOS's own prompt.
+///
+/// The app in /Applications belongs to the user, so anything running as the
+/// user could change the installer inside it. As root, the app is therefore
+/// copied where only root can write, the copy is checked against the code
+/// signature requirement of this running app (for a release: the same
+/// Developer ID and identifier), and only the checked copy is run.
 @MainActor
 final class ServiceInstaller: ObservableObject {
     enum State: Equatable {
@@ -43,24 +50,55 @@ final class ServiceInstaller: ObservableObject {
         Bundle.main.bundleURL.deletingLastPathComponent().path == "/Applications"
     }
 
+    /// Runs as root: $1 is the app, $2 the requirement its copy must meet.
+    private static let rootScript = """
+        set -eu
+        work=$(/usr/bin/mktemp -d /private/var/tmp/mt76-install.XXXXXX)
+        trap '/bin/rm -rf "$work"' EXIT
+        /usr/bin/ditto "$1" "$work/MT76.app"
+        /usr/bin/codesign --verify --strict --deep -R "=$2" "$work/MT76.app"
+        "$work/MT76.app/Contents/Resources/driver/install.sh" --from-app --app="$1"
+        """
+
+    /// The designated requirement of this running app, as text.
+    private static func ownRequirement() -> String? {
+        var code: SecCode?
+        var staticCode: SecStaticCode?
+        var requirement: SecRequirement?
+        var text: CFString?
+        guard SecCodeCopySelf([], &code) == errSecSuccess, let code,
+              SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode,
+              SecCodeCopyDesignatedRequirement(staticCode, [], &requirement) == errSecSuccess,
+              let requirement,
+              SecRequirementCopyString(requirement, [], &text) == errSecSuccess, let text
+        else { return nil }
+        return text as String
+    }
+
     func install() {
-        guard let script, !working else { return }
+        guard script != nil, !working else { return }
         guard inApplications else {
             message = "Move MT76 to the Applications folder, open it from there, then install."
             return
         }
+        guard let requirement = Self.ownRequirement() else {
+            message = "This copy of MT76 is not properly signed; download it again."
+            return
+        }
         working = true
         message = nil
-        // The path goes in as an argument, so no quoting can go wrong.
+        // Everything variable goes in as an argument, so no quoting can go wrong.
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
         process.arguments = [
             "-e", "on run argv",
-            "-e", "do shell script (quoted form of item 1 of argv) & \" --from-app\" "
-                + "with prompt \"MT76 needs an administrator password to install the "
+            "-e", "do shell script \"/bin/sh -c \" & quoted form of item 1 of argv"
+                + " & \" mt76 \" & quoted form of item 2 of argv"
+                + " & \" \" & quoted form of item 3 of argv"
+                + " with prompt \"MT76 needs an administrator password to install the "
                 + "USB Wi-Fi driver.\" with administrator privileges",
             "-e", "end run",
-            script.path,
+            Self.rootScript, Bundle.main.bundlePath, requirement,
         ]
         let errors = Pipe()
         process.standardError = errors
