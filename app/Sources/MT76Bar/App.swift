@@ -5,10 +5,12 @@ import SwiftUI
 @main
 struct MT76BarApp: App {
     @StateObject private var model = Model()
+    @StateObject private var updater = Updater()
+    @StateObject private var service = ServiceInstaller()
 
     var body: some Scene {
         MenuBarExtra {
-            Panel(model: model)
+            Panel(model: model, updater: updater, service: service)
         } label: {
             Image(systemName: model.snapshot?.connected == true ? "wifi.circle.fill"
                   : model.snapshot == nil ? "wifi.slash" : "wifi.circle")
@@ -19,8 +21,9 @@ struct MT76BarApp: App {
 
 struct Panel: View {
     @ObservedObject var model: Model
+    @ObservedObject var updater: Updater
+    @ObservedObject var service: ServiceInstaller
     @StateObject private var installer = DriverInstaller()
-    @StateObject private var service = ServiceInstaller()
     @State private var selected: Network.ID?
     @State private var password = ""
 
@@ -58,6 +61,11 @@ struct Panel: View {
                 Button("Scan") { model.scan() }
                     .disabled(model.snapshot == nil || model.busy != nil)
                 Spacer()
+                if Updater.available {
+                    Button("Updates…") { updater.check() }
+                        .disabled(!updater.canCheck)
+                        .help("Check for a new version of MT76")
+                }
                 Button("Quit") { NSApplication.shared.terminate(nil) }
             }
         }

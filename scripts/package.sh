@@ -94,6 +94,11 @@ install -m 755 scripts/install.sh scripts/uninstall.sh "$DRIVER/"
 say "Sign (${IDENTITY:-ad hoc})"
 # Inside out: the programs first, then the app that seals them.
 sign "$P/libexec/mt76wland" "$P/libexec/mt76cli" "$P/bin/mt76ctl"
+FW="$APP/Contents/Frameworks/Sparkle.framework"
+for item in "$FW/Versions/B/Autoupdate" "$FW/Versions/B/Updater.app" "$FW"/Versions/B/XPCServices/*.xpc; do
+	[ -e "$item" ] && sign --preserve-metadata=entitlements "$item"
+done
+sign "$FW"
 sign "$APP"
 codesign --verify --strict --deep "$APP"
 

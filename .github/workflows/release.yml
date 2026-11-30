@@ -10,13 +10,16 @@
 # only release/* branches can read. Never on pull requests.
 #
 # Release flow: set VERSION, add its section to CHANGELOG.md, push to main,
-# then push a release/x.y.z branch. Publish the draft.
+# then push a release/x.y.z branch. Publish the draft: its appcast.xml then
+# becomes the latest one, which every installed copy checks once a day.
 #
 # The "release" environment holds:
 #   secrets   MACOS_CERT_P12_BASE64, MACOS_CERT_PASSWORD  Developer ID Application
 #                                                         identity, as a .p12
 #             APPLE_API_KEY_B64, APPLE_API_KEY_ID,        App Store Connect API key,
 #             APPLE_API_ISSUER                            for notarytool
+#             SPARKLE_PRIVATE_KEY                         Ed25519 key that signs the
+#                                                         update feed (appcast.xml)
 #   variables MACOS_SIGNING_IDENTITY, APPLE_TEAM_ID
 name: Release
 
@@ -102,12 +105,14 @@ jobs:
           # No -v: its online certificate check flakes on runners.
           security find-identity -p codesigning "$KEYCHAIN" | grep -c 'Developer ID Application'
 
-      - name: Write the notary API key
+      - name: Write the notary and update keys
         env:
           APPLE_API_KEY_B64: ${{ secrets.APPLE_API_KEY_B64 }}
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
         run: |
           umask 077
           printf '%s' "$APPLE_API_KEY_B64" | base64 --decode > "$RUNNER_TEMP/notary-key.p8"
+          printf '%s' "$SPARKLE_PRIVATE_KEY" > "$RUNNER_TEMP/sparkle.key"
 
       # Built from scratch: no caches in release builds.
       - name: Build, sign, notarize and pack
@@ -116,8 +121,10 @@ jobs:
           APPLE_API_KEY_PATH: ${{ runner.temp }}/notary-key.p8
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          SPARKLE_PRIVATE_KEY_FILE: ${{ runner.temp }}/sparkle.key
         run: |
           scripts/package.sh
+          scripts/make-appcast.sh
           scripts/source-bundle.sh
           test -f "dist/mt76-osx-$VERSION.dmg"
 
@@ -151,11 +158,11 @@ jobs:
             --title "mt76-osx $VERSION" --notes-file "$RUNNER_TEMP/notes.md" \
             "dist/mt76-osx-$VERSION.dmg" dist/mt76-osx-latest.dmg \
             dist/mt76-osx-macos-arm64.tar.gz \
-            "dist/mt76-osx-$VERSION-source.tar.gz" dist/SHA256SUMS
+            "dist/mt76-osx-$VERSION-source.tar.gz" dist/SHA256SUMS dist/appcast.xml
           echo "draft: https://github.com/$REPO/releases (publish it to ship)"
 
       - name: Remove the keys
         if: always()
         run: |
-          rm -f "$RUNNER_TEMP/notary-key.p8"
+          rm -f "$RUNNER_TEMP/notary-key.p8" "$RUNNER_TEMP/sparkle.key"
           security delete-keychain "$RUNNER_TEMP/build.keychain-db" 2>/dev/null || true

@@ -18,5 +18,15 @@
 	<string>14.0</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUFeedURL</key>
+	<string>https://github.com/mt76-osx/mt76-osx/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>krS9TNxzyJL1CXK5HREKNzwkE83/sxXAO7EcimAObEw=</string>
+	<key>SUScheduledCheckInterval</key>
+	<integer>86400</integer>
+	<key>SUVerifyUpdateBeforeExtraction</key>
+	<true/>
 </dict>
 </plist>

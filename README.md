@@ -17,7 +17,8 @@ On an Apple silicon Mac with macOS 14 or later:
 4. Plug in the adapter, pick a network in the same menu.
 
 The app and the disk image are signed with a Developer ID and notarized by
-Apple. A new version of the app offers **Update Driver…** the same way.
+Apple. The app updates itself (Sparkle, checked daily, asking first); after an
+update it asks for the password once more to bring the driver up to date.
 
 Or from Terminal:
 
@@ -141,7 +142,14 @@ App Store Connect API key in `scripts/release.env` (see
 `scripts/release.env.example`) it signs and notarizes; without them it signs
 ad hoc and makes no disk image. The driver travels inside the app, in
 `MT76.app/Contents/Resources/driver`; the app runs `install.sh --from-app`
-from there with administrator rights.
+from there with administrator rights, after copying the app to a root-only
+folder and checking that copy's signature against its own.
+
+Updates: `scripts/make-appcast.sh` writes `appcast.xml`, signed with the
+project's Ed25519 key (`SPARKLE_PRIVATE_KEY` in the release environment; the
+keychain account `mt76-osx` on the release machine). Each release carries one,
+and the app reads `releases/latest/download/appcast.xml`, so publishing a
+release ships the update.
 
 ## Use
 
@@ -273,6 +281,7 @@ the GPL:
 - wpa_supplicant (hostap) is downloaded at build time and is BSD licensed.
   OpenSSL is Apache-2.0. Both are linked into `mt76wland`, which as a whole is
   distributed under the GPL.
+- The app includes the Sparkle update framework (MIT, `LICENSES/Sparkle.LICENSE`).
 - The firmware in `firmware/` comes from linux-firmware. It is not covered by
   the GPL and may be redistributed only under
   `LICENSES/LICENCE.ralink_a_mediatek_company_firmware`.

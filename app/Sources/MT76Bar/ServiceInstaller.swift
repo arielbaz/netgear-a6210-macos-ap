@@ -30,7 +30,21 @@ final class ServiceInstaller: ObservableObject {
         .appendingPathComponent("driver/install.sh")
     let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
 
-    init() { refresh() }
+    init() {
+        refresh()
+        // After the app updated itself, bring the driver up to the same
+        // version: ask once per version, right away, since the user just
+        // agreed to the update. Declining leaves the Update Driver button.
+        if case .outdated = state,
+           UserDefaults.standard.string(forKey: Self.askedKey) != version {
+            UserDefaults.standard.set(version, forKey: Self.askedKey)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                self?.install()
+            }
+        }
+    }
+
+    private static let askedKey = "driverUpdateOfferedFor"
 
     func refresh() {
         guard let script, FileManager.default.isExecutableFile(atPath: script.path) else {
