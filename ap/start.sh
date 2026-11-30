@@ -5,10 +5,12 @@
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "Lancer avec sudo"; exit 1; }
 cd "$(dirname "$0")/.."
+pkill -f scripts/mt76-up.sh || true	# client mode off
+pkill -x mt76wland || true
 pkill -x hostapd && sleep 5 || true
 if [ ! -f build/ap/ap.conf ]; then	# first run: random password
 	( umask 077
-	printf '%s\n' interface=mtap0 driver=mtap ctrl_interface=ctrl ssid=A6210-AP auth_algs=1 wpa=2 \
+	printf '%s\n' interface=mtap0 driver=mtap ctrl_interface=build/ap/ctrl ssid=A6210-AP auth_algs=1 wpa=2 \
 		wpa_key_mgmt=WPA-PSK rsn_pairwise=CCMP ieee80211w=0 \
 		"wpa_passphrase=$(LC_ALL=C tr -dc 'a-z0-9' < /dev/urandom | head -c 16 || true)" \
 		hw_mode=a channel=36 ieee80211n=1 ieee80211ac=1 wmm_enabled=1 \
@@ -41,4 +43,7 @@ sysctl -q net.inet.ip.forwarding=1
 echo "nat on $OUT inet from 192.168.77.0/24 to any -> ($OUT)" | pfctl -q -a com.apple/mt76ap -f - 2>/dev/null
 TOKEN=$(pfctl -E 2>&1 | awk '/Token/{print $3}')
 echo "Partage de $OUT via $HOST. Reseau $(sed -n "s/^ssid=//p" build/ap/ap.conf). Ctrl-C pour arreter."
+# settings added by later versions
+grep -q '^wps_state=' build/ap/ap.conf || printf '%s\n' wps_state=2 eap_server=1 config_methods=virtual_push_button >> build/ap/ap.conf
+sed -i '' 's|^ctrl_interface=ctrl$|ctrl_interface=build/ap/ctrl|' build/ap/ap.conf
 MTAP_WIRE="$WIRE" MTAP_DNS="${DNS:-1.1.1.1}" build/ap/hostapd -t build/ap/ap.conf 2>&1 | tee build/ap/ap.log

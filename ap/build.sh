@@ -32,7 +32,7 @@ PY
 sed -i '' 's/if (!iface->conf->secondary_channel || iface->conf->no_pri_sec_switch)/if (1)/' "$SRC/src/ap/hw_features.c"
 sed -i '' -e '/^LIBS.* += -lrt$/d' -e 's/l2_packet_linux\.o/l2_packet_none.o/' "$SRC/hostapd/Makefile"
 printf '%s\n' CONFIG_DRIVER_MTAP=y NEED_AP_MLME=y CONFIG_L2_PACKET=none CONFIG_OS=unix CONFIG_ELOOP=eloop \
-	CONFIG_CTRL_IFACE=unix CONFIG_IEEE80211AC=y CONFIG_TLS=openssl "CFLAGS += -I$OPENSSL/include -O2 -g" > "$SRC/hostapd/.config"
+	CONFIG_CTRL_IFACE=unix CONFIG_IEEE80211AC=y CONFIG_WPS=y CONFIG_TLS=openssl "CFLAGS += -I$OPENSSL/include -O2 -g" > "$SRC/hostapd/.config"
 export MT76_ROOT="$ROOT" LDFLAGS="-L$OPENSSL/lib"
 rm -f "$SRC/hostapd/hostapd"
 make -C "$SRC/hostapd" -j8 hostapd hostapd_cli > "$OUT/build.log" 2>&1 ||
