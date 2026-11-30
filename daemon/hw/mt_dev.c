@@ -768,10 +768,10 @@ int mt_dev_start(mt_dev *d)
 
 	/*
 	 * mac80211 would run configure_filter() for a station: pass beacons
-	 * from every BSS, drop control frames and PS-Poll.
+	 * from every BSS, drop control frames. PS-Poll is kept for the AP.
 	 */
 	dev->mt76.rxfilter &= ~MT_RX_FILTR_CFG_OTHER_BSS;
-	dev->mt76.rxfilter |= MT_RX_FILTR_CFG_PSPOLL;
+	dev->mt76.rxfilter &= ~MT_RX_FILTR_CFG_PSPOLL;	/* AP: receive PS-Poll */
 
 	mac_reset_counters(dev);
 	mt76_wr(dev, MT_MAC_SYS_CTRL, MT_MAC_SYS_CTRL_ENABLE_TX);

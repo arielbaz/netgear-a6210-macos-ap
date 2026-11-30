@@ -1,0 +1,44 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Starts the access point and shares the Mac's connection. Ctrl-C stops it and
+# undoes the network changes.   sudo ap/start.sh
+set -euo pipefail
+[ "$(id -u)" = 0 ] || { echo "Lancer avec sudo"; exit 1; }
+cd "$(dirname "$0")/.."
+pkill -x hostapd && sleep 5 || true
+if [ ! -f build/ap/ap.conf ]; then	# first run: random password
+	( umask 077
+	printf '%s\n' interface=mtap0 driver=mtap ctrl_interface=ctrl ssid=A6210-AP auth_algs=1 wpa=2 \
+		wpa_key_mgmt=WPA-PSK rsn_pairwise=CCMP ieee80211w=0 \
+		"wpa_passphrase=$(LC_ALL=C tr -dc 'a-z0-9' < /dev/urandom | head -c 16 || true)" \
+		hw_mode=a channel=36 ieee80211n=1 ieee80211ac=1 wmm_enabled=1 \
+		'ht_capab=[HT40+][SHORT-GI-20][SHORT-GI-40]' 'vht_capab=[SHORT-GI-80]' \
+		vht_oper_chwidth=1 vht_oper_centr_freq_seg0_idx=42 > build/ap/ap.conf
+	[ -z "${COUNTRY:-}" ] || echo "country_code=$COUNTRY" >> build/ap/ap.conf )
+	[ -z "${SUDO_USER:-}" ] || chown "$SUDO_USER" build/ap/ap.conf
+fi
+OUT=$(route -n get default | awk '/interface:/{print $2}')
+[ -n "$OUT" ] || { echo "Le Mac n'a pas de connexion Internet"; exit 1; }
+DNS=$(scutil --dns | awk '/nameserver\[0\]/ && $3 ~ /^[0-9]+\./ && $3 !~ /^127\./ {print $3; exit}')
+FWD=$(sysctl -n net.inet.ip.forwarding)
+HOST="" WIRE="" TOKEN=""
+cleanup() {
+	pfctl -q -a com.apple/mt76ap -F all 2>/dev/null || true
+	[ -n "$TOKEN" ] && pfctl -q -X "$TOKEN" 2>/dev/null || true
+	sysctl -q net.inet.ip.forwarding="$FWD" || true
+	[ -n "$HOST" ] && ifconfig "$HOST" destroy || true
+	[ -n "$WIRE" ] && ifconfig "$WIRE" destroy || true
+	echo "Point d'acces arrete, reglages restaures."
+}
+trap cleanup EXIT
+trap 'exit 0' INT TERM
+HOST=$(ifconfig feth create)
+WIRE=$(ifconfig feth create)
+ifconfig "$HOST" peer "$WIRE"
+ifconfig "$WIRE" mtu 1500 up
+ifconfig "$HOST" inet 192.168.77.1 netmask 255.255.255.0 mtu 1500 up
+sysctl -q net.inet.ip.forwarding=1
+echo "nat on $OUT inet from 192.168.77.0/24 to any -> ($OUT)" | pfctl -q -a com.apple/mt76ap -f - 2>/dev/null
+TOKEN=$(pfctl -E 2>&1 | awk '/Token/{print $3}')
+echo "Partage de $OUT via $HOST. Reseau $(sed -n "s/^ssid=//p" build/ap/ap.conf). Ctrl-C pour arreter."
+MTAP_WIRE="$WIRE" MTAP_DNS="${DNS:-1.1.1.1}" build/ap/hostapd -t build/ap/ap.conf 2>&1 | tee build/ap/ap.log
