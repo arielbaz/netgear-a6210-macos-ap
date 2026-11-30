@@ -8,6 +8,29 @@ Built on [mt76-osx](https://github.com/mt76-osx/mt76-osx) (USB and hardware
 layer, see [README.mt76-osx.md](README.mt76-osx.md)), the Linux `mt76` driver
 and [hostapd](https://w1.fi/hostapd/).
 
+## Compatible adapters
+
+The driver recognises these MediaTek MT76x2U USB IDs. Only the A6210 has been tried with this project; the others should work but are **untested**. Check the USB ID, not just the model name: other hardware revisions may use another chip. Reports are welcome.
+
+| USB ID | Adapter | Status |
+|---|---|---|
+| `0846:9053` | Netgear A6210 | **tested** |
+| `0846:9014` | Netgear WNDA3100v3 | untested |
+| `0b05:1833` | Asus USB-AC54 | untested |
+| `0b05:17eb` | Asus USB-AC55 | untested |
+| `0b05:180b` | Asus USB-N53 B1 | untested |
+| `0e8d:7612` | Generic MT7612U (Alfa AWUS036ACM, Aukey USBAC1200, ...) | untested |
+| `0e8d:7632` | HC-M7662BU1 | untested |
+| `057c:8503` | AVM FRITZ!WLAN AC860 | untested |
+| `7392:b711` | Edimax EW-7722UAC | untested |
+| `056e:400a` | ELECOM WDC-867SU3S | untested |
+| `0471:2126` | LiteOn WN4516R | untested |
+| `0471:7600` | LiteOn WN4519R | untested |
+| `2c4e:0103` | Mercury UD13 | untested |
+| `2357:0137` | TP-Link TL-WDN6200 | untested |
+| `045e:02e6` | Xbox One Wireless Adapter | untested |
+| `045e:02fe` | Xbox One Wireless Adapter | untested |
+
 ## Two modes, one menu
 
 - **Access point**: share the Mac's connection over Wi-Fi.

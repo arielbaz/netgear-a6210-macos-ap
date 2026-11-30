@@ -515,7 +515,8 @@ static void mtap_beacon(void *eloop_ctx, void *timeout_ctx)
 	}
 	if (++ap->ticks % 10 == 0) {
 		mt_dev_mac_check(ap->dev);
-		mt_dev_calibrate(ap->dev, ap->signal ? ap->signal : -50);
+		/* 0 = no station: the PHY then keeps receive sensitivity up */
+		mt_dev_calibrate(ap->dev, ap->have_sta ? ap->signal : 0);
 		adapt_rate(ap);
 	}
 	if (ap->ticks % 50 == 0)
