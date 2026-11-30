@@ -35,7 +35,7 @@ struct mtap {
 	mt_dev *volatile dev;
 	int pipe[2];
 	u8 mac[ETH_ALEN], sta[ETH_ALEN];
-	bool have_sta, have_ptk;
+	bool have_sta, have_ptk, have_ip;
 	u8 *beacon;
 	size_t beacon_len;
 	unsigned long ticks, up, bcn_ok, bcn_err, rx_all, rx_probe;
@@ -319,7 +319,28 @@ static void dhcp(struct mtap *ap, const u8 *d, size_t len)
 	WPA_PUT_BE16(ip + 22, 68);
 	WPA_PUT_BE16(ip + 24, 8 + n);
 	to_sta(ap, e, 14 + 28 + n);
+	if (!nak && type == 3)
+		ap->have_ip = true;
 	printf("mtap: DHCP %s\n", nak ? "NAK" : type == 1 ? "offer" : "ack 192.168.77.10");
+}
+
+/* What the menu shows: the one station, its signal, rate and address. */
+static void write_status(struct mtap *ap)
+{
+	FILE *f = fopen("build/ap/status.tmp", "w");
+
+	if (!f)
+		return;
+	if (ap->have_sta) {
+		fprintf(f, "connected=1\nmac=" MACSTR "\nsignal=%d\nmcs=%d\nba=%d\n",
+			MAC2STR(ap->sta), ap->signal, ap->mcs, ap->ba_on);
+		if (ap->have_ip)
+			fprintf(f, "ip=192.168.77.10\n");
+	} else {
+		fprintf(f, "connected=0\n");
+	}
+	fclose(f);
+	rename("build/ap/status.tmp", "build/ap/status");
 }
 
 /* A decrypted data frame from the station. llc points at the SNAP header. */
@@ -522,6 +543,7 @@ static void mtap_beacon(void *eloop_ctx, void *timeout_ctx)
 		ap->win_retries += st.retries;
 	}
 	if (++ap->ticks % 10 == 0) {
+		write_status(ap);
 		mt_dev_mac_check(ap->dev);
 		/* 0 = no station: the PHY then keeps receive sensitivity up */
 		mt_dev_calibrate(ap->dev, ap->have_sta ? ap->signal : 0);
@@ -740,6 +762,7 @@ static int mtap_sta_add(void *priv, struct hostapd_sta_add_params *params)
 	}
 	os_memcpy(ap->sta, params->addr, ETH_ALEN);
 	ap->have_sta = true;
+	ap->have_ip = false;
 	ap->have_ptk = false;
 	ap->up = 0;
 	ap->ps = false;
@@ -784,7 +807,7 @@ static int mtap_sta_remove(void *priv, const u8 *addr)
 
 	if (ap->have_sta && ether_addr_equal(ap->sta, addr)) {
 		mt_dev_sta_remove(ap->dev);
-		ap->have_sta = ap->have_ptk = false;
+		ap->have_sta = ap->have_ptk = ap->have_ip = false;
 		ap->ps = false;
 		ap->q_len = 0;
 		set_tim(ap);

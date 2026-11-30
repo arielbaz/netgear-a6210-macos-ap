@@ -140,8 +140,37 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let state = m.addItem(withTitle: on ? L("Mode : répéteur / point d'accès", "Mode: repeater / access point") : sta ? L("Mode : carte Wi-Fi", "Mode: Wi-Fi card") : L("Adaptateur inactif", "Adapter idle"), action: nil, keyEquivalent: "")
         state.image = NSImage(systemSymbolName: on || sta ? "checkmark.circle.fill" : "moon.zzz", accessibilityDescription: nil)
         m.addItem(.separator())
-        add(on ? L("Arrêter le répéteur Wi-Fi", "Stop Wi-Fi repeater") : L("Démarrer le répéteur Wi-Fi (point d'accès)", "Start Wi-Fi repeater (access point)"), on ? #selector(stop) : #selector(start), on ? "stop.circle" : "play.circle")
+        let enable = m.addItem(withTitle: L("Activer le répéteur Wi-Fi", "Turn the Wi-Fi repeater on"), action: #selector(start), keyEquivalent: "")
+        enable.target = self
+        enable.image = tinted("play.circle.fill", .systemGreen)
+        enable.isEnabled = !on && !starting
+        let disable = m.addItem(withTitle: L("Désactiver le répéteur Wi-Fi", "Turn the Wi-Fi repeater off"), action: #selector(stop), keyEquivalent: "")
+        disable.target = self
+        disable.image = tinted("stop.circle.fill", .systemRed)
+        disable.isEnabled = on
         if on { add(L("WPS : appairer un appareil", "WPS: pair a device"), #selector(wps), "dot.radiowaves.left.and.right") }
+        m.addItem(.separator())
+        let devices = m.addItem(withTitle: L("Appareils connectés", "Connected devices"), action: nil, keyEquivalent: "")
+        devices.isEnabled = false
+        if !on {
+            let idle = m.addItem(withTitle: L("Répéteur arrêté", "Repeater off"), action: nil, keyEquivalent: "")
+            idle.isEnabled = false
+        } else if let st = station {
+            let mac = m.addItem(withTitle: "MAC  " + st.mac, action: nil, keyEquivalent: "")
+            mac.image = NSImage(systemSymbolName: "desktopcomputer", accessibilityDescription: nil)
+            mac.isEnabled = false
+            let sig = m.addItem(withTitle: L("Signal  \(st.signal) dBm · MCS \(st.mcs)", "Signal  \(st.signal) dBm · MCS \(st.mcs)"), action: nil, keyEquivalent: "")
+            sig.image = NSImage(systemSymbolName: "wave.3.right", accessibilityDescription: nil)
+            sig.isEnabled = false
+            if let ip = st.ip {
+                let addr = m.addItem(withTitle: "IP  " + ip, action: nil, keyEquivalent: "")
+                addr.image = NSImage(systemSymbolName: "network", accessibilityDescription: nil)
+                addr.isEnabled = false
+            }
+        } else {
+            let none = m.addItem(withTitle: L("Aucun appareil", "No device"), action: nil, keyEquivalent: "")
+            none.isEnabled = false
+        }
         add(L("Nom et mot de passe…", "Name and password…"), #selector(settings), "key")
         add(L("Copier le Wi-Fi du Mac…", "Copy the Mac's Wi-Fi…"), #selector(clone), "wifi.router")
         add(L("Bande : ", "Band: ") + (band24 ? "2.4 GHz" : "5 GHz") + L(" (changer)", " (switch)"), #selector(band), "antenna.radiowaves.left.and.right")
@@ -154,6 +183,46 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         m.addItem(.separator())
         add(L("Rétablir les réglages par défaut…", "Restore the default settings…"), #selector(resetDefaults), "arrow.counterclockwise")
         add(L("Quitter ce menu", "Quit this menu"), #selector(quit), "power")
+    }
+
+    func tinted(_ symbol: String, _ color: NSColor) -> NSImage? {
+        let palette = NSImage.SymbolConfiguration(paletteColors: [color])
+        return NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(palette)
+    }
+
+    struct Station {
+        var connected = false
+        var mac = ""
+        var signal = 0
+        var mcs = 0
+        var ip: String?
+    }
+
+    // What the access point driver writes for its one station.
+    var station: Station? {
+        // The file sits next to the hostapd that wrote it: the repo's or the helper's.
+        let candidates = [root + "/build/ap/status", helper + "/build/ap/status"]
+        let newest = candidates.compactMap { path -> (Date, String)? in
+            guard let text = try? String(contentsOfFile: path, encoding: .utf8) else { return nil }
+            let date = (try? FileManager.default.attributesOfItem(atPath: path)[.modificationDate] as? Date) ?? Date.distantPast
+            return (date, text)
+        }.max { $0.0 < $1.0 }
+        guard let text = newest?.1 else { return nil }
+        var st = Station()
+        for line in text.components(separatedBy: "\n") {
+            guard let split = line.firstIndex(of: "=") else { continue }
+            let key = String(line[..<split]), value = String(line[line.index(after: split)...])
+            switch key {
+            case "connected": st.connected = value == "1"
+            case "mac": st.mac = value
+            case "signal": st.signal = Int(value) ?? 0
+            case "mcs": st.mcs = Int(value) ?? 0
+            case "ip": st.ip = value
+            default: break
+            }
+        }
+        if st.connected && st.mac.isEmpty { return nil }
+        return st.connected ? st : nil
     }
 
     func add(_ title: String, _ action: Selector, _ symbol: String) {
