@@ -59,7 +59,9 @@ AWUS036ACM or similar).
 | Uploads without the driver dropping frames | **works on hardware** (0 drops; under 1% overflow in macOS's queue) |
 | Networks that allow but do not require PMF | **works on hardware** (aggregation and disconnects were broken before) |
 | Long runs | **not tested** |
-| Sleep/wake and unplugging while running | written, **not yet tested** |
+| Release installer and system service: starts at boot, joins a saved network over `feth` | **works on hardware** |
+| Unplugging and replugging the adapter while connected: rejoins by itself | **works on hardware** |
+| Sleep/wake while running | written, **not yet tested** |
 
 The simulated radio replaces `daemon/usb` and `daemon/hw`. Everything above
 them, including wpa_supplicant, is the code that runs on the real adapter.
