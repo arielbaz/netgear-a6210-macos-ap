@@ -1,0 +1,28 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Root helper run by launchd when the menu drops a request in inbox/.
+# Only start, stop and wps; settings are validated, nothing else is read.
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin LC_ALL=C OPENSSL_CONF=/dev/null OPENSSL_MODULES=/var/empty
+set -euo pipefail
+DIR="/Library/PrivilegedHelperTools/a6210-ap"
+cd "$DIR"
+[ -f inbox/req ] && [ ! -L inbox/req ] || { sleep 1; [ -f inbox/req ] || exit 0; [ ! -L inbox/req ] || { rm -f inbox/req; exit 1; }; }
+in=$(head -c 4096 inbox/req)
+rm -f inbox/req
+get() { printf '%s\n' "$in" | sed -n "s/^$1=//p" | head -n 1; }
+case "$(printf '%s\n' "$in" | head -n 1)" in
+start)
+	ssid=$(get ssid); pass=$(get wpa_passphrase); cc=$(get country_code)
+	[[ ${#ssid} -ge 1 && ${#ssid} -le 32 && ! $ssid =~ [[:cntrl:]] ]] || { echo "Nom de reseau invalide"; exit 1; }
+	[[ $pass =~ ^[[:print:]]{8,63}$ ]] || { echo "Mot de passe invalide"; exit 1; }
+	( umask 077
+	printf '%s\n' interface=mtap0 driver=mtap ctrl_interface=build/ap/ctrl "ssid=$ssid" auth_algs=1 wpa=2 \
+		wpa_key_mgmt=WPA-PSK rsn_pairwise=CCMP ieee80211w=0 "wpa_passphrase=$pass" \
+		hw_mode=a channel=36 ieee80211n=1 ieee80211ac=1 wmm_enabled=1 \
+		'ht_capab=[HT40+][SHORT-GI-20][SHORT-GI-40]' 'vht_capab=[SHORT-GI-80]' \
+		vht_oper_chwidth=1 vht_oper_centr_freq_seg0_idx=42 > build/ap/ap.conf
+	if [[ $cc =~ ^[A-Z]{2}$ ]]; then echo "country_code=$cc" >> build/ap/ap.conf; fi )
+	./ap/start.sh > /var/log/a6210-ap.log 2>&1 < /dev/null & ;;
+stop) pkill -x hostapd || true ;;
+wps) build/ap/hostapd_cli -p "$DIR/build/ap/ctrl" -i mtap0 wps_pbc ;;
+esac

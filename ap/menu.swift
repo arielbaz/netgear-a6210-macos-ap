@@ -62,6 +62,20 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { _ in self.refresh() }
     }
 
+    // Installed by install-helper.sh: requests dropped here need no password.
+    let helper = "/Library/PrivilegedHelperTools/a6210-ap"
+    var helped: Bool { FileManager.default.isWritableFile(atPath: helper + "/inbox") }
+
+    func ask(_ action: String) -> Bool {
+        var request = action + "\n"
+        if action == "start" {
+            request += (try? String(contentsOfFile: root + "/build/ap/ap.conf", encoding: .utf8)) ?? ""
+        }
+        do { try request.write(toFile: helper + "/inbox/req", atomically: true, encoding: .utf8) }
+        catch { alert(error.localizedDescription); return false }
+        return true
+    }
+
     var running: Bool { alive("hostapd") }
     var client: Bool { alive("mt76wland") }
 
@@ -131,7 +145,9 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func start() {
         starting = true
         refresh()
-        guard admin("'\(root)/ap/start.sh' > /var/log/a6210-ap.log 2>&1 < /dev/null &") else {
+        let ok = helped ? ask("start")
+            : admin("'\(root)/ap/start.sh' > /var/log/a6210-ap.log 2>&1 < /dev/null &")
+        guard ok else {
             starting = false
             return refresh()
         }
@@ -150,14 +166,17 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.alert("Échec du démarrage :\n" + text.suffix(600))
         }
     }
-    @objc func stop() { admin("/usr/bin/pkill -x hostapd") }
+    @objc func stop() { if helped { _ = ask("stop") } else { admin("/usr/bin/pkill -x hostapd") } }
     @objc func startClient() { admin("/usr/bin/pkill -x hostapd; sleep 5; '\(root)/scripts/mt76-up.sh' > /var/log/mt76-client.log 2>&1 < /dev/null &") }
     @objc func stopClient() { admin("/usr/bin/pkill -f scripts/mt76-up.sh; /usr/bin/pkill -x mt76wland; true") }
     // The network picker is the menu bar app of mt76-osx.
     @objc func networks() {
         if !NSWorkspace.shared.open(URL(fileURLWithPath: "/Applications/MT76.app")) { alert("Installez MT76.app (voir README).") }
     }
-    @objc func wps() { admin("'\(root)/build/ap/hostapd_cli' -p '\(root)/build/ap/ctrl' -i mtap0 wps_pbc") }
+    @objc func wps() {
+        if helped { _ = ask("wps") }
+        else { admin("'\(root)/build/ap/hostapd_cli' -p '\(root)/build/ap/ctrl' -i mtap0 wps_pbc") }
+    }
 
     func alert(_ text: String) {
         let a = NSAlert()
@@ -197,7 +216,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         catch { alert(error.localizedDescription) }
     }
     @objc func password() { NSWorkspace.shared.open([URL(fileURLWithPath: root + "/build/ap/ap.conf")], withApplicationAt: URL(fileURLWithPath: "/System/Applications/TextEdit.app"), configuration: NSWorkspace.OpenConfiguration()) }
-    @objc func log() { NSWorkspace.shared.open([URL(fileURLWithPath: root + "/build/ap/ap.log")], withApplicationAt: URL(fileURLWithPath: "/System/Applications/Utilities/Console.app"), configuration: NSWorkspace.OpenConfiguration()) }
+    @objc func log() { NSWorkspace.shared.open([URL(fileURLWithPath: (helped ? helper : root) + "/build/ap/ap.log")], withApplicationAt: URL(fileURLWithPath: "/System/Applications/Utilities/Console.app"), configuration: NSWorkspace.OpenConfiguration()) }
     @objc func quit() { NSApp.terminate(nil) }
 }
 
