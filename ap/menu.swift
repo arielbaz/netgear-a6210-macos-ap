@@ -93,9 +93,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         m.removeAllItems()
         let on = running
         let sta = client
-        m.addItem(withTitle: on ? "Mode : point d'accès" : sta ? "Mode : carte Wi-Fi" : "Adaptateur inactif", action: nil, keyEquivalent: "")
+        let state = m.addItem(withTitle: on ? "Mode : répéteur / point d'accès" : sta ? "Mode : carte Wi-Fi" : "Adaptateur inactif", action: nil, keyEquivalent: "")
+        state.image = NSImage(systemSymbolName: on || sta ? "checkmark.circle.fill" : "moon.zzz", accessibilityDescription: nil)
         m.addItem(.separator())
-        add(on ? "Arrêter le point d'accès" : "Démarrer le point d'accès", on ? #selector(stop) : #selector(start), on ? "stop.circle" : "play.circle")
+        add(on ? "Arrêter le répéteur Wi-Fi" : "Démarrer le répéteur Wi-Fi (point d'accès)", on ? #selector(stop) : #selector(start), on ? "stop.circle" : "play.circle")
         if on { add("WPS : appairer un appareil", #selector(wps), "dot.radiowaves.left.and.right") }
         add("Nom et mot de passe…", #selector(settings), "key")
         m.addItem(.separator())
