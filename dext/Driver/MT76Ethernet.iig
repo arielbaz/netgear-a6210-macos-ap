@@ -1,0 +1,63 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/*
+ * A virtual Ethernet controller. It matches IOUserResources, not the USB
+ * device: the daemon drives the radio, and this only carries Ethernet frames
+ * between the daemon and the network stack.
+ */
+#ifndef MT76Ethernet_h
+#define MT76Ethernet_h
+
+#include <Availability.h>
+#include <DriverKit/IOUserClient.iig>
+#include <NetworkingDriverKit/IOUserNetworkEthernet.iig>
+
+class MT76Ethernet : public IOUserNetworkEthernet
+{
+public:
+	virtual bool init() override;
+	virtual void free() override;
+	virtual kern_return_t Start(IOService *provider) override;
+	virtual kern_return_t Stop(IOService *provider) override;
+	virtual kern_return_t NewUserClient(uint32_t type,
+		IOUserClient **userClient) override;
+
+	/* The user client's requests */
+	kern_return_t CreateInterface(const uint8_t *mac) LOCALONLY;
+	kern_return_t SetLink(bool up) LOCALONLY;
+	kern_return_t ArmTransmit(IOUserClient *client,
+		OSAction *completion) LOCALONLY;
+	kern_return_t ReceiveKick() LOCALONLY;
+	kern_return_t CopyRings(IOMemoryDescriptor **memory) LOCALONLY;
+	void ClientClosed() LOCALONLY;
+
+	/* Network stack requests */
+	virtual IOReturn setInterfaceEnable(bool enable) override LOCALONLY;
+	virtual IOReturn setPromiscuousModeEnable(bool enable) override LOCALONLY;
+	virtual IOReturn setAllMulticastModeEnable(bool enable) override LOCALONLY;
+	virtual IOReturn setMulticastAddresses(const ether_addr_t *addresses,
+		uint32_t count) override LOCALONLY;
+	virtual IOReturn handleChosenMedia(MediaWord chosenMedia) override LOCALONLY;
+	virtual IOReturn getSupportedMediaArray(MediaWord *mediaArray,
+		uint32_t *mediaCount) override LOCALONLY;
+	virtual IOReturn setMaxTransferUnit(uint32_t mtu) override LOCALONLY;
+	virtual uint32_t getMaxTransferUnit() override LOCALONLY;
+	virtual IOReturn setHardwareAssists(uint32_t hardwareAssists) override LOCALONLY;
+	virtual uint32_t getHardwareAssists() override LOCALONLY;
+	virtual IOReturn getHardwareAddress(ether_addr_t *addr) override LOCALONLY;
+
+	/* The superseded forms are still pure virtual in the base class. */
+	virtual kern_return_t SetInterfaceEnable(bool isEnable) override;
+	virtual kern_return_t SetPromiscuousModeEnable(bool enable) override;
+	virtual kern_return_t SetMulticastAddresses(
+		const IOUserNetworkMACAddress *addresses, uint32_t count) override;
+	virtual kern_return_t SetAllMulticastModeEnable(bool enable) override;
+	virtual kern_return_t SelectMediaType(
+		IOUserNetworkMediaType mediaType) override;
+	virtual kern_return_t SetWakeOnMagicPacketEnable(bool enable) override;
+	virtual kern_return_t SetMTU(uint32_t mtu) override LOCAL;
+	virtual kern_return_t GetMaxTransferUnit(uint32_t *mtu) override LOCAL;
+	virtual kern_return_t SetHardwareAssists(uint32_t hardwareAssists) override LOCAL;
+	virtual kern_return_t GetHardwareAssists(uint32_t *hardwareAssists) override LOCAL;
+};
+
+#endif

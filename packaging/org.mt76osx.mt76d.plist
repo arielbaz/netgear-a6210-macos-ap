@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>org.mt76osx.mt76d</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/local/mt76/bin/mt76-up</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<!-- "mt76ctl stop" ends it on purpose (exit 0); anything else restarts it. -->
+	<key>KeepAlive</key>
+	<dict>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
+	<key>ThrottleInterval</key>
+	<integer>10</integer>
+	<key>StandardOutPath</key>
+	<string>/var/log/mt76.log</string>
+	<key>StandardErrorPath</key>
+	<string>/var/log/mt76.log</string>
+</dict>
+</plist>

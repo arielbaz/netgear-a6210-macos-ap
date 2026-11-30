@@ -1,0 +1,84 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Builds and tests every push and pull request, and keeps the would-be release
+# archive as a workflow artifact for a few days.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cache OpenSSL and hostap
+        uses: actions/cache@v6
+        with:
+          path: |
+            build/openssl
+            build/hostap
+          key: deps-${{ runner.os }}-${{ hashFiles('scripts/build-openssl.sh', 'scripts/build-wpa.sh') }}
+
+      - name: Lint shell scripts
+        run: |
+          brew list shellcheck >/dev/null 2>&1 || brew install shellcheck
+          shellcheck -S warning scripts/*.sh tests/sim/build.sh
+
+      - name: OpenSSL for macOS 14
+        run: scripts/build-openssl.sh
+
+      - name: Build
+        run: |
+          OPENSSL_PREFIX="$PWD/build/openssl" make daemon probe app
+          scripts/build-app.sh
+
+      - name: Unit and station tests
+        run: make test
+
+      - name: wpa_supplicant against hostapd on a simulated radio
+        run: OPENSSL_PREFIX="$PWD/build/openssl" make simtest
+
+      - name: Package
+        run: scripts/package.sh --no-build
+
+      - name: Install into a staging folder
+        run: |
+          stage="$RUNNER_TEMP/stage"
+          mkdir -p "$stage/unpack"
+          tar -C "$stage/unpack" -xzf dist/mt76-osx-macos-arm64.tar.gz
+          installer="$(echo "$stage"/unpack/mt76-osx-*/install.sh)"
+          DESTDIR="$stage/root" "$installer"
+          test -x "$stage/root/usr/local/mt76/libexec/mt76wland"
+          test -f "$stage/root/usr/local/mt76/share/mt76/firmware/mt7662.bin"
+          plutil -lint "$stage/root/Library/LaunchDaemons/org.mt76osx.mt76d.plist"
+          "$stage/root/usr/local/mt76/bin/mt76ctl" --help >/dev/null
+          codesign --verify "$stage/root/Applications/MT76.app"
+          for b in libexec/mt76wland libexec/mt76cli bin/mt76ctl; do
+            minos="$(vtool -show-build "$stage/root/usr/local/mt76/$b" | awk '/minos/ {print $2; exit}')"
+            echo "$b: macOS $minos or later"
+            [ "$minos" = 14.0 ]
+          done
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mt76-osx-macos-arm64
+          path: dist/
+          retention-days: 7
+
+      - name: Logs on failure
+        if: failure()
+        run: |
+          tail -80 build/wpa-build.log 2>/dev/null || true
+          ls build/sim/*.log 2>/dev/null && tail -60 build/sim/*.log || true

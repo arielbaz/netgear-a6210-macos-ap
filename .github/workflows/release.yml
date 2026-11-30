@@ -1,0 +1,77 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Publishes a release when a version tag is pushed:
+#   edit VERSION and CHANGELOG.md, commit, then
+#   git tag v0.1.0 && git push origin v0.1.0
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  release:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: The tag matches VERSION
+        run: |
+          version="$(tr -d ' \n' < VERSION)"
+          if [ "${GITHUB_REF_NAME}" != "v$version" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match VERSION ($version)"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Release notes from CHANGELOG.md
+        run: |
+          awk -v v="$VERSION" '
+            $0 ~ "^## " { if (found) exit; if ($2 == v) { found = 1; next } }
+            found { print }
+          ' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then
+            echo "::error::CHANGELOG.md has no section for $VERSION"
+            exit 1
+          fi
+          cat >> "$RUNNER_TEMP/notes.md" <<'EOF'
+
+          ### Install
+
+          ```sh
+          curl -fsSLO https://github.com/mt76-osx/mt76-osx/releases/latest/download/mt76-osx-macos-arm64.tar.gz
+          tar -xzf mt76-osx-macos-arm64.tar.gz
+          cd mt76-osx-*/ && sudo ./install.sh
+          ```
+
+          Full instructions: https://mt76-osx.github.io
+          EOF
+
+      # Built from scratch: no caches in release builds.
+      - name: Build and pack
+        run: |
+          scripts/package.sh
+          scripts/source-bundle.sh
+
+      - name: Tests
+        run: make test
+
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: dist/mt76-osx-macos-arm64.tar.gz
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --title "mt76-osx $VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            dist/mt76-osx-macos-arm64.tar.gz \
+            "dist/mt76-osx-$VERSION-source.tar.gz" \
+            dist/SHA256SUMS

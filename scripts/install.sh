@@ -1,0 +1,111 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Installs mt76-osx from an unpacked release and starts it as a system service.
+#
+#   sudo ./install.sh              install, then start the service
+#   sudo ./install.sh --no-start   install only
+#   DESTDIR=/some/dir ./install.sh copy into a staging folder: no root needed,
+#                                  nothing is started (used by the tests)
+#
+# Files: /usr/local/mt76 (programs and firmware), /usr/local/bin/mt76ctl,
+# /Library/LaunchDaemons/org.mt76osx.mt76d.plist, /etc/newsyslog.d/mt76.conf
+# and /Applications/MT76.app. Saved networks go to /usr/local/etc/mt76.
+set -euo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+PREFIX=/usr/local/mt76
+LABEL=org.mt76osx.mt76d
+DESTDIR="${DESTDIR:-}"
+start=1
+
+for arg in "$@"; do
+	case "$arg" in
+	--no-start) start=0 ;;
+	-h | --help) sed -n '3,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+	*) echo "unknown option: $arg (see --help)" >&2; exit 64 ;;
+	esac
+done
+
+fail() { echo "install: $*" >&2; exit 1; }
+
+[ -d "$HERE/payload" ] || fail "run this from an unpacked release (payload/ is missing)"
+if [ -z "$DESTDIR" ]; then
+	[ "$(id -u)" = 0 ] || fail "run it with sudo: sudo $0"
+	[ "$(uname -m)" = arm64 ] || fail "this release is built for Apple silicon Macs"
+	major="$(sw_vers -productVersion | cut -d. -f1)"
+	[ "$major" -ge 14 ] || fail "macOS 14 or later is required"
+	# The service runs as root, so nothing it runs may be writable by others.
+	read -r owner mode < <(stat -f '%Su %Lp' /usr/local)
+	if [ "$owner" != root ] || [ $((8#$mode & 8#022)) != 0 ]; then
+		fail "/usr/local must belong to root and be writable only by root" \
+			"(it is $owner, mode $mode)"
+	fi
+fi
+
+dest() { echo "$DESTDIR$1"; }
+owned() {
+	# Installed files belong to root; a staging copy keeps its owner.
+	[ -z "$DESTDIR" ] && chown -R root:wheel "$@"
+	chmod -R go-w "$@"
+}
+
+if [ -z "$DESTDIR" ]; then
+	if launchctl print "system/$LABEL" >/dev/null 2>&1; then
+		echo "stopping the running service"
+		launchctl bootout "system/$LABEL" 2>/dev/null || true
+	fi
+	if pgrep -qf 'mt76wland -D mt76'; then
+		fail "mt76wland is already running (started by hand?). Stop it first:" \
+			"press Ctrl-C where it runs, or: sudo mt76ctl stop"
+	fi
+fi
+
+echo "installing to $(dest $PREFIX)"
+mkdir -p "$(dest /usr/local)"
+rm -rf "$(dest $PREFIX).new"
+ditto "$HERE/payload" "$(dest $PREFIX).new"
+xattr -dr com.apple.quarantine "$(dest $PREFIX).new" 2>/dev/null || true
+owned "$(dest $PREFIX).new"
+chmod 755 "$(dest $PREFIX).new"
+rm -rf "$(dest $PREFIX).old"
+[ -e "$(dest $PREFIX)" ] && mv "$(dest $PREFIX)" "$(dest $PREFIX).old"
+mv "$(dest $PREFIX).new" "$(dest $PREFIX)"
+rm -rf "$(dest $PREFIX).old"
+
+mkdir -p "$(dest /usr/local/bin)"
+ln -sfn "$PREFIX/bin/mt76ctl" "$(dest /usr/local/bin/mt76ctl)"
+
+mkdir -p "$(dest /Library/LaunchDaemons)" "$(dest /etc/newsyslog.d)"
+install -m 644 "$HERE/payload/share/mt76/$LABEL.plist" \
+	"$(dest /Library/LaunchDaemons/$LABEL.plist)"
+install -m 644 "$HERE/payload/share/mt76/mt76.newsyslog.conf" \
+	"$(dest /etc/newsyslog.d/mt76.conf)"
+owned "$(dest /Library/LaunchDaemons/$LABEL.plist)" "$(dest /etc/newsyslog.d/mt76.conf)"
+
+if [ -d "$HERE/MT76.app" ]; then
+	mkdir -p "$(dest /Applications)"
+	rm -rf "$(dest /Applications/MT76.app)"
+	ditto "$HERE/MT76.app" "$(dest /Applications/MT76.app)"
+	xattr -dr com.apple.quarantine "$(dest /Applications/MT76.app)" 2>/dev/null || true
+	owned "$(dest /Applications/MT76.app)"
+fi
+
+if [ -n "$DESTDIR" ] || [ "$start" = 0 ]; then
+	echo "installed; not started"
+	[ -n "$DESTDIR" ] && exit 0
+	echo "start it with: sudo launchctl bootstrap system /Library/LaunchDaemons/$LABEL.plist"
+	exit 0
+fi
+
+launchctl bootstrap system "/Library/LaunchDaemons/$LABEL.plist"
+launchctl enable "system/$LABEL"
+echo "started; it waits for the adapter and starts again after each boot"
+cat <<EOF
+
+Next:
+  mt76ctl scan
+  mt76ctl connect "Your network"    (asks for the password)
+  mt76ctl status
+or open /Applications/MT76.app for a menu bar icon.
+Log: /var/log/mt76.log    Remove: sudo $PREFIX/share/mt76/uninstall.sh
+EOF

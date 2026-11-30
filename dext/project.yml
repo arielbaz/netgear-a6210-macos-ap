@@ -1,0 +1,58 @@
+# The driver extension and the menu bar app that installs it.
+#   xcodegen && xcodebuild -scheme MT76 build
+name: MT76
+options:
+  createIntermediateGroups: true
+settings:
+  base:
+    # Change this to an identifier prefix your developer team can register.
+    MT76_BUNDLE_PREFIX: org.mt76osx
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+packages:
+  MT76Package:
+    path: ../app
+targets:
+  MT76Ethernet:
+    type: driver-extension
+    platform: macOS
+    sources:
+      - Driver
+      - Shared
+    settings:
+      base:
+        SDKROOT: driverkit
+        SUPPORTED_PLATFORMS: driverkit
+        DRIVERKIT_DEPLOYMENT_TARGET: "24.0"
+        PRODUCT_BUNDLE_IDENTIFIER: $(MT76_BUNDLE_PREFIX).app.driver
+        # The bundle must be named after its identifier.
+        PRODUCT_NAME: $(PRODUCT_BUNDLE_IDENTIFIER)
+        INFOPLIST_FILE: Driver/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Driver/MT76Ethernet.entitlements
+        HEADER_SEARCH_PATHS: $(SRCROOT)/Shared
+        SKIP_INSTALL: YES
+    dependencies:
+      - sdk: DriverKit.framework
+      - sdk: NetworkingDriverKit.framework
+  MT76:
+    type: application
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - path: ../app/Sources/MT76Bar
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(MT76_BUNDLE_PREFIX).app
+        PRODUCT_NAME: MT76
+        CODE_SIGN_ENTITLEMENTS: Host/Host.entitlements
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_LSUIElement: YES
+        INFOPLIST_KEY_NSSystemExtensionUsageDescription: Installs the network interface for the USB Wi-Fi adapter.
+        SWIFT_VERSION: "5.0"
+        ENABLE_HARDENED_RUNTIME: YES
+    dependencies:
+      - package: MT76Package
+        product: MT76Kit
+      - target: MT76Ethernet
+        embed: true
