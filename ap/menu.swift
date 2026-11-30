@@ -135,6 +135,11 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         head.image = NSApp.applicationIconImage
         head.isEnabled = false
         m.addItem(.separator())
+        let key = m.addItem(withTitle: keyPlugged ? L("Clé A6210 : branchée", "A6210 adapter: plugged in")
+                                                  : L("Clé A6210 : absente", "A6210 adapter: not plugged in"),
+                         action: nil, keyEquivalent: "")
+        key.image = tinted(keyPlugged ? "cable.connector" : "cable.connector.slash", keyPlugged ? .systemGreen : .systemRed)
+        key.isEnabled = false
         let on = running
         let sta = client
         let state = m.addItem(withTitle: on ? L("Mode : répéteur / point d'accès", "Mode: repeater / access point") : sta ? L("Mode : carte Wi-Fi", "Mode: Wi-Fi card") : L("Adaptateur inactif", "Adapter idle"), action: nil, keyEquivalent: "")
@@ -143,7 +148,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let enable = m.addItem(withTitle: L("Activer le répéteur Wi-Fi", "Turn the Wi-Fi repeater on"), action: #selector(start), keyEquivalent: "")
         enable.target = self
         enable.image = tinted("play.circle.fill", .systemGreen)
-        enable.isEnabled = !on && !starting
+        enable.isEnabled = !on && !starting && keyPlugged
         let disable = m.addItem(withTitle: L("Désactiver le répéteur Wi-Fi", "Turn the Wi-Fi repeater off"), action: #selector(stop), keyEquivalent: "")
         disable.target = self
         disable.image = tinted("stop.circle.fill", .systemRed)
@@ -172,7 +177,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             none.isEnabled = false
         }
         add(L("Nom et mot de passe…", "Name and password…"), #selector(settings), "key")
-        add(L("Copier le Wi-Fi du Mac…", "Copy the Mac's Wi-Fi…"), #selector(clone), "wifi.router")
+        let same = m.addItem(withTitle: L("Répéteur Wi-Fi : même SSID que le Mac", "Wi-Fi repeater: same SSID as the Mac"), action: #selector(toggleClone), keyEquivalent: "")
+        same.target = self
+        same.state = cloneEnabled ? .on : .off
+        same.image = NSImage(systemSymbolName: "wifi.router", accessibilityDescription: nil)
         add(L("Bande : ", "Band: ") + (band24 ? "2.4 GHz" : "5 GHz") + L(" (changer)", " (switch)"), #selector(band), "antenna.radiowaves.left.and.right")
         m.addItem(.separator())
         add(sta ? L("Arrêter la carte Wi-Fi", "Stop Wi-Fi card") : L("Utiliser comme 2e carte Wi-Fi", "Use as second Wi-Fi card"), sta ? #selector(stopClient) : #selector(startClient), sta ? "wifi.slash" : "wifi")
@@ -316,6 +324,29 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var lines = conf.components(separatedBy: "\n")
         lines = lines.map { $0.hasPrefix(key + "=") ? key + "=" + value : $0 }
         return lines.joined(separator: "\n")
+    }
+
+    // The adapter shows up as "A6210" on the USB bus.
+    var keyPlugged: Bool {
+        let out = run("/usr/sbin/ioreg", ["-p", "IOUSB", "-w0"])
+        return out.contains("A6210") || out.contains("9053")
+    }
+
+    var cloneEnabled: Bool {
+        ((try? String(contentsOfFile: root + "/build/ap/ap.conf", encoding: .utf8)) ?? "").contains("clone=1")
+    }
+
+    @objc func toggleClone() {
+        let path = root + "/build/ap/ap.conf"
+        guard var conf = try? String(contentsOfFile: path, encoding: .utf8) else {
+            return alert(L("Démarrez le point d'accès une première fois.", "Start the access point once first."))
+        }
+        if cloneEnabled {
+            conf = conf.components(separatedBy: "\n").filter { $0 != "clone=1" }.joined(separator: "\n")
+            do { try conf.write(toFile: path, atomically: false, encoding: .utf8) } catch { return alert(error.localizedDescription) }
+            return alert(L("Le répéteur garde son propre nom.", "The repeater keeps its own name."))
+        }
+        clone()
     }
 
     @objc func clone() {
