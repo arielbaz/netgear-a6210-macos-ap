@@ -8,6 +8,15 @@ struct MT76BarApp: App {
     @StateObject private var updater = Updater()
     @StateObject private var service = ServiceInstaller()
 
+    // "--install-driver" asks for the driver without opening the menu.
+    private static let installer = DriverInstaller()
+
+    init() {
+        if CommandLine.arguments.contains("--install-driver") {
+            DispatchQueue.main.async { Self.installer.install() }
+        }
+    }
+
     var body: some Scene {
         MenuBarExtra {
             Panel(model: model, updater: updater, service: service)
