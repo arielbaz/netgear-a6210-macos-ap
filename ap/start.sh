@@ -6,9 +6,10 @@ set -euo pipefail
 trap 'echo "start.sh: echec ligne $LINENO: $BASH_COMMAND"' ERR
 [ "$(id -u)" = 0 ] || { echo "Lancer avec sudo"; exit 1; }
 cd "$(dirname "$0")/.."
-pkill -f scripts/mt76-up.sh || true	# client mode off
-pkill -x mt76wland || true
-pkill -x hostapd && sleep 5 || true
+pkill -9 -f scripts/mt76-up.sh || true	# client mode off, or it holds the adapter
+pkill -9 -x mt76wland || true
+pkill -x hostapd && sleep 3 || true
+pkill -9 -x hostapd || true
 rm -rf build/ap/ctrl	# a stale control socket from a killed run blocks hostapd
 if [ ! -f build/ap/ap.conf ]; then	# first run: random password
 	( umask 077

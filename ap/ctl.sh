@@ -23,6 +23,6 @@ start)
 		vht_oper_chwidth=1 vht_oper_centr_freq_seg0_idx=42 > build/ap/ap.conf
 	if [[ $cc =~ ^[A-Z]{2}$ ]]; then echo "country_code=$cc" >> build/ap/ap.conf; fi )
 	./ap/start.sh > /var/log/a6210-ap.log 2>&1 < /dev/null & ;;
-stop) pkill -x hostapd || true ;;
+stop) pkill -x hostapd || true; sleep 1; pkill -9 -x hostapd || true ;;
 wps) build/ap/hostapd_cli -p "$DIR/build/ap/ctrl" -i mtap0 wps_pbc ;;
 esac

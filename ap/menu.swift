@@ -200,9 +200,9 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.alert(L("Échec du démarrage :\n", "Start failed:\n") + text.suffix(600))
         }
     }
-    @objc func stop() { if helped { _ = ask("stop") } else { admin("/usr/bin/pkill -x hostapd") } }
+    @objc func stop() { if helped { _ = ask("stop") } else { admin("/usr/bin/pkill -x hostapd; sleep 1; /usr/bin/pkill -9 -x hostapd; true") } }
     @objc func startClient() { admin("/usr/bin/pkill -x hostapd; sleep 5; '\(root)/scripts/mt76-up.sh' > /var/log/mt76-client.log 2>&1 < /dev/null &") }
-    @objc func stopClient() { admin("/usr/bin/pkill -f scripts/mt76-up.sh; /usr/bin/pkill -x mt76wland; true") }
+    @objc func stopClient() { admin("/usr/bin/pkill -9 -f scripts/mt76-up.sh; /usr/bin/pkill -9 -x mt76wland; true") }
     // The network picker is the menu bar app of mt76-osx.
     @objc func networks() {
         if !NSWorkspace.shared.open(URL(fileURLWithPath: "/Applications/MT76.app")) { alert(L("Installez MT76.app (voir README).", "Install MT76.app (see README).")) }
