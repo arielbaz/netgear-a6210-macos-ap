@@ -4,3 +4,4 @@ dext/MT76.xcodeproj/
 .DS_Store
 dist/
 app/.swiftpm/
+scripts/release.env

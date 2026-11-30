@@ -7,6 +7,10 @@
 #   DESTDIR=/some/dir ./install.sh copy into a staging folder: no root needed,
 #                                  nothing is started (used by the tests)
 #
+# The driver itself travels inside MT76.app (Contents/Resources/driver), and
+# the app runs its copy of this script with --from-app to install or update
+# the service without touching the app.
+#
 # Files: /usr/local/mt76 (programs and firmware), /usr/local/bin/mt76ctl,
 # /Library/LaunchDaemons/org.mt76osx.mt76d.plist, /etc/newsyslog.d/mt76.conf,
 # /Applications/MT76.app and /Library/LaunchAgents/org.mt76osx.menubar.plist
@@ -19,18 +23,32 @@ LABEL=org.mt76osx.mt76d
 AGENT=org.mt76osx.menubar
 DESTDIR="${DESTDIR:-}"
 start=1
+from_app=0
 
 for arg in "$@"; do
 	case "$arg" in
 	--no-start) start=0 ;;
-	-h | --help) sed -n '3,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+	--from-app) from_app=1 ;;
+	-h | --help) sed -n '3,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 	*) echo "unknown option: $arg (see --help)" >&2; exit 64 ;;
 	esac
 done
 
 fail() { echo "install: $*" >&2; exit 1; }
 
-[ -d "$HERE/payload" ] || fail "run this from an unpacked release (payload/ is missing)"
+# Inside the app, payload/ is next to this script; in the release archive, it is
+# inside the app next to it.
+if [ "$from_app" = 1 ]; then
+	PAYLOAD="$HERE/payload"
+	APP_SRC=""
+	# Contents/Resources/driver -> the app
+	app_dir="$(cd "$HERE/../../.." && pwd)"
+else
+	PAYLOAD="$HERE/MT76.app/Contents/Resources/driver/payload"
+	APP_SRC="$HERE/MT76.app"
+	app_dir=/Applications/MT76.app
+fi
+[ -d "$PAYLOAD" ] || fail "run this from an unpacked release ($PAYLOAD is missing)"
 if [ -z "$DESTDIR" ]; then
 	[ "$(id -u)" = 0 ] || fail "run it with sudo: sudo $0"
 	[ "$(uname -m)" = arm64 ] || fail "this release is built for Apple silicon Macs"
@@ -65,7 +83,7 @@ fi
 echo "installing to $(dest $PREFIX)"
 mkdir -p "$(dest /usr/local)"
 rm -rf "$(dest $PREFIX).new"
-ditto "$HERE/payload" "$(dest $PREFIX).new"
+ditto "$PAYLOAD" "$(dest $PREFIX).new"
 xattr -dr com.apple.quarantine "$(dest $PREFIX).new" 2>/dev/null || true
 owned "$(dest $PREFIX).new"
 chmod 755 "$(dest $PREFIX).new"
@@ -78,20 +96,23 @@ mkdir -p "$(dest /usr/local/bin)"
 ln -sfn "$PREFIX/bin/mt76ctl" "$(dest /usr/local/bin/mt76ctl)"
 
 mkdir -p "$(dest /Library/LaunchDaemons)" "$(dest /etc/newsyslog.d)"
-install -m 644 "$HERE/payload/share/mt76/$LABEL.plist" \
+install -m 644 "$PAYLOAD/share/mt76/$LABEL.plist" \
 	"$(dest /Library/LaunchDaemons/$LABEL.plist)"
-install -m 644 "$HERE/payload/share/mt76/mt76.newsyslog.conf" \
+install -m 644 "$PAYLOAD/share/mt76/mt76.newsyslog.conf" \
 	"$(dest /etc/newsyslog.d/mt76.conf)"
 owned "$(dest /Library/LaunchDaemons/$LABEL.plist)" "$(dest /etc/newsyslog.d/mt76.conf)"
 
-if [ -d "$HERE/MT76.app" ]; then
+if [ -n "$APP_SRC" ]; then
 	mkdir -p "$(dest /Applications)"
 	rm -rf "$(dest /Applications/MT76.app)"
-	ditto "$HERE/MT76.app" "$(dest /Applications/MT76.app)"
+	ditto "$APP_SRC" "$(dest /Applications/MT76.app)"
 	xattr -dr com.apple.quarantine "$(dest /Applications/MT76.app)" 2>/dev/null || true
 	owned "$(dest /Applications/MT76.app)"
+fi
+# The login item starts /Applications/MT76.app, so only when it is there.
+if [ "$app_dir" = /Applications/MT76.app ]; then
 	mkdir -p "$(dest /Library/LaunchAgents)"
-	install -m 644 "$HERE/payload/share/mt76/$AGENT.plist" \
+	install -m 644 "$PAYLOAD/share/mt76/$AGENT.plist" \
 		"$(dest /Library/LaunchAgents/$AGENT.plist)"
 	owned "$(dest /Library/LaunchAgents/$AGENT.plist)"
 fi
@@ -118,7 +139,11 @@ fi
 
 launchctl bootstrap system "/Library/LaunchDaemons/$LABEL.plist"
 launchctl enable "system/$LABEL"
-[ -d /Applications/MT76.app ] && start_menu_bar
+# Run from the app, the app is already showing; restarting it would end the
+# process that asked for this installation.
+if [ "$from_app" = 0 ] && [ -d /Applications/MT76.app ]; then
+	start_menu_bar
+fi
 echo "started; it waits for the adapter and starts again after each boot"
 cat <<EOF
 

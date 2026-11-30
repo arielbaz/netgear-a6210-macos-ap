@@ -20,6 +20,7 @@ struct MT76BarApp: App {
 struct Panel: View {
     @ObservedObject var model: Model
     @StateObject private var installer = DriverInstaller()
+    @StateObject private var service = ServiceInstaller()
     @State private var selected: Network.ID?
     @State private var password = ""
 
@@ -30,10 +31,11 @@ struct Panel: View {
             if let snapshot = model.snapshot {
                 networks(snapshot)
             } else {
-                Text("The MT76 daemon is not running.\nStart it with scripts/mt76-up.sh.")
+                Text(notRunning)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            serviceControls
             if let busy = model.busy {
                 HStack {
                     ProgressView().controlSize(.small)
@@ -61,7 +63,47 @@ struct Panel: View {
         }
         .padding(12)
         .frame(width: 320)
-        .onAppear { model.refresh() }
+        .onAppear {
+            model.refresh()
+            service.refresh()
+        }
+    }
+
+    /// Why there is nothing to show.
+    private var notRunning: String {
+        switch service.state {
+        case .unavailable:
+            return "The MT76 daemon is not running.\nStart it with scripts/mt76-up.sh."
+        case .notInstalled:
+            return "The USB Wi-Fi driver is not installed yet."
+        case .outdated, .current:
+            return "Waiting for the adapter. Plug in your MT7612U or MT76x2U USB Wi-Fi adapter."
+        }
+    }
+
+    @ViewBuilder private var serviceControls: some View {
+        switch service.state {
+        case .notInstalled, .outdated:
+            VStack(alignment: .leading, spacing: 4) {
+                if case .outdated(let installed) = service.state {
+                    Text("Driver \(installed) is installed; this app brings \(service.version).")
+                        .font(.caption)
+                }
+                HStack {
+                    Button(service.state == .notInstalled ? "Install Driver…" : "Update Driver…") {
+                        service.install()
+                    }
+                    .disabled(service.working)
+                    if service.working { ProgressView().controlSize(.small) }
+                }
+                if let message = service.message {
+                    Text(message).font(.caption).foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        case .unavailable, .current:
+            EmptyView()
+        }
     }
 
     @ViewBuilder private var header: some View {

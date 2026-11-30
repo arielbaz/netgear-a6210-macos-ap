@@ -10,6 +10,17 @@ Website and full instructions: **https://mt76-osx.github.io**
 
 On an Apple silicon Mac with macOS 14 or later:
 
+1. Download [mt76-osx-latest.dmg](https://github.com/mt76-osx/mt76-osx/releases/latest/download/mt76-osx-latest.dmg)
+   and drag **MT76** to Applications.
+2. Open MT76 from Applications. A Wi-Fi icon appears in the menu bar.
+3. Choose **Install Driver…** there and enter an administrator password.
+4. Plug in the adapter, pick a network in the same menu.
+
+The app and the disk image are signed with a Developer ID and notarized by
+Apple. A new version of the app offers **Update Driver…** the same way.
+
+Or from Terminal:
+
 ```sh
 curl -fsSLO https://github.com/mt76-osx/mt76-osx/releases/latest/download/mt76-osx-macos-arm64.tar.gz
 tar -xzf mt76-osx-macos-arm64.tar.gz
@@ -24,7 +35,7 @@ mt76ctl connect "My Network"     # asks for the password
 mt76ctl status
 ```
 
-`install.sh` puts the programs in `/usr/local/mt76`, `mt76ctl` in
+Either way, the installer puts the programs in `/usr/local/mt76`, `mt76ctl` in
 `/usr/local/bin`, the menu bar app in `/Applications/MT76.app` (started now and
 at every login), and starts a system service (`org.mt76osx.mt76d`) that waits for the adapter and starts at
 every boot. The log is `/var/log/mt76.log`. To remove everything:
@@ -112,17 +123,25 @@ a pinned and checksummed release) and links against that.
 ## Releases
 
 `.github/workflows/ci.yml` builds, tests, packs and test-installs every push.
-To publish a release, set the version in `VERSION`, add its section to
-`CHANGELOG.md`, commit, and push a tag:
+To make a release, set the version in `VERSION`, add its section to
+`CHANGELOG.md`, push to `main`, then push a release branch:
 
 ```sh
-git tag v0.1.0 && git push origin v0.1.0
+git push origin main:release/0.1.0
 ```
 
-`.github/workflows/release.yml` then builds from scratch, runs the tests and
-publishes the archive, its checksum, a source bundle and a build provenance
-attestation as a GitHub release. Check a download with
-`gh attestation verify mt76-osx-macos-arm64.tar.gz -R mt76-osx/mt76-osx`.
+`.github/workflows/release.yml` then builds from scratch, signs everything with
+a Developer ID and the hardened runtime, notarizes and staples the app and the
+disk image, runs the tests, attests the files' provenance and puts them on a
+draft GitHub release with a source bundle. Publish the draft to ship it.
+Check a download with `gh attestation verify mt76-osx-latest.dmg -R mt76-osx/mt76-osx`.
+
+`scripts/package.sh` does the same locally: with `MACOS_SIGNING_IDENTITY` and an
+App Store Connect API key in `scripts/release.env` (see
+`scripts/release.env.example`) it signs and notarizes; without them it signs
+ad hoc and makes no disk image. The driver travels inside the app, in
+`MT76.app/Contents/Resources/driver`; the app runs `install.sh --from-app`
+from there with administrator rights.
 
 ## Use
 
