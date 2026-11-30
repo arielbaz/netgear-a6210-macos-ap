@@ -156,9 +156,11 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if on { add(L("WPS : appairer un appareil", "WPS: pair a device"), #selector(wps), "dot.radiowaves.left.and.right") }
         m.addItem(.separator())
         let devices = m.addItem(withTitle: L("Appareils connectés", "Connected devices"), action: nil, keyEquivalent: "")
+        devices.image = NSImage(systemSymbolName: "person.2.wave.2", accessibilityDescription: nil)
         devices.isEnabled = false
         if !on {
             let idle = m.addItem(withTitle: L("Répéteur arrêté", "Repeater off"), action: nil, keyEquivalent: "")
+            idle.image = NSImage(systemSymbolName: "moon.zzz", accessibilityDescription: nil)
             idle.isEnabled = false
         } else if let st = station {
             let mac = m.addItem(withTitle: "MAC  " + st.mac, action: nil, keyEquivalent: "")
@@ -174,6 +176,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         } else {
             let none = m.addItem(withTitle: L("Aucun appareil", "No device"), action: nil, keyEquivalent: "")
+            none.image = NSImage(systemSymbolName: "wifi.slash", accessibilityDescription: nil)
             none.isEnabled = false
         }
         add(L("Nom et mot de passe…", "Name and password…"), #selector(settings), "key")
