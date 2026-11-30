@@ -15,6 +15,9 @@ struct MT76BarApp: App {
         if CommandLine.arguments.contains("--install-driver") {
             DispatchQueue.main.async { Self.installer.install() }
         }
+        if CommandLine.arguments.contains("--uninstall-driver") {
+            DispatchQueue.main.async { Self.installer.deactivate() }
+        }
     }
 
     var body: some Scene {

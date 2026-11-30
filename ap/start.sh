@@ -43,6 +43,9 @@ ifconfig "$HOST" inet 192.168.77.1 netmask 255.255.255.0 mtu 1500 up
 sysctl -q net.inet.ip.forwarding=1
 echo "nat on $OUT inet from 192.168.77.0/24 to any -> ($OUT)" | pfctl -q -a com.apple/mt76ap -f - 2>/dev/null
 TOKEN=$(pfctl -E 2>&1 | awk '/Token/{print $3}')
+# For ap/reset.sh, if this script is killed before its cleanup runs.
+( umask 077
+printf 'FWD=%s\nHOST=%s\nWIRE=%s\nTOKEN=%s\n' "$FWD" "$HOST" "$WIRE" "$TOKEN" > build/ap/start.state )
 echo "Partage de $OUT via $HOST. Reseau $(sed -n "s/^ssid=//p" build/ap/ap.conf). Ctrl-C pour arreter."
 # settings added by later versions
 grep -q '^wps_state=' build/ap/ap.conf || printf '%s\n' wps_state=2 eap_server=1 config_methods=virtual_push_button >> build/ap/ap.conf

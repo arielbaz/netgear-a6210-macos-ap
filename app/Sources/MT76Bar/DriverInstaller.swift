@@ -18,6 +18,15 @@ final class DriverInstaller: NSObject, ObservableObject, OSSystemExtensionReques
             .flatMap { Bundle(url: folder.appendingPathComponent($0))?.bundleIdentifier }
     }()
 
+    func deactivate() {
+        guard let identifier = Self.identifier else { return }
+        status = "Asking macOS to remove the driver…"
+        let request = OSSystemExtensionRequest.deactivationRequest(
+            forExtensionWithIdentifier: identifier, queue: .main)
+        request.delegate = self
+        OSSystemExtensionManager.shared.submitRequest(request)
+    }
+
     func install() {
         guard let identifier = Self.identifier else { return }
         status = "Asking macOS to install the driver…"

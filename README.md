@@ -1,4 +1,4 @@
-<img src="docs/icon.png" width="120" align="right" alt="A6210 AP">
+<img src="docs/icon.png" width="120" align="right" alt="Wi-Fi Repeater">
 
 # Netgear A6210 Wi-Fi access point for macOS (Apple silicon)
 
@@ -59,8 +59,13 @@ Reports are welcome.
 ## Menu bar app
 
 ```sh
-ap/menu.sh        # builds and installs "A6210 AP" in /Applications
+ap/menu.sh        # builds and installs "Wi-Fi Repeater" in /Applications
 ```
+
+From the menu, **Copy the Mac's Wi-Fi…** makes the access point use the same
+name and password as the network the Mac is on (the subnet stays separate), and
+**Restore the default settings…** stops the access point, removes the NAT and
+IP forwarding, and erases the saved name and password.
 
 ## Build and run
 
@@ -70,10 +75,11 @@ Apple silicon, Xcode, Homebrew `openssl@3`. No spaces in the path.
 make              # upstream driver and objects
 ap/build.sh       # hostapd with the access point driver
 sudo ap/start.sh  # Ctrl-C stops and restores the network settings
+sudo ap/reset.sh  # after a crash: removes NAT, forwarding, feth and the settings
 ```
 
 The first start writes `build/ap/ap.conf` with network `A6210-AP` and a random
-password. Set `COUNTRY=xx` on that first start for your regulatory domain, and
+password (`/Applications` menu and `ap/reset.sh` act on the same file). Set `COUNTRY=xx` on that first start for your regulatory domain, and
 use only channels allowed where you are.
 
 ## Limitations

@@ -89,7 +89,13 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func ask(_ action: String) -> Bool {
         var request = action + "\n"
         if action == "start" {
-            request += (try? String(contentsOfFile: root + "/build/ap/ap.conf", encoding: .utf8)) ?? ""
+            let path = root + "/build/ap/ap.conf"
+            var conf = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
+            if conf.contains("clone=1"), let ssid = currentSSID {
+                conf = replace(conf, "ssid", ssid)
+                try? conf.write(toFile: path, atomically: false, encoding: .utf8)
+            }
+            request += conf
         }
         do { try request.write(toFile: helper + "/inbox/req", atomically: true, encoding: .utf8) }
         catch { alert(error.localizedDescription); return false }
@@ -125,7 +131,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ m: NSMenu) {
         m.removeAllItems()
-        let head = m.addItem(withTitle: "A6210 AP", action: nil, keyEquivalent: "")
+        let head = m.addItem(withTitle: "Wi-Fi Repeater", action: nil, keyEquivalent: "")
         head.image = NSApp.applicationIconImage
         head.isEnabled = false
         m.addItem(.separator())
@@ -137,6 +143,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add(on ? L("Arrêter le répéteur Wi-Fi", "Stop Wi-Fi repeater") : L("Démarrer le répéteur Wi-Fi (point d'accès)", "Start Wi-Fi repeater (access point)"), on ? #selector(stop) : #selector(start), on ? "stop.circle" : "play.circle")
         if on { add(L("WPS : appairer un appareil", "WPS: pair a device"), #selector(wps), "dot.radiowaves.left.and.right") }
         add(L("Nom et mot de passe…", "Name and password…"), #selector(settings), "key")
+        add(L("Copier le Wi-Fi du Mac…", "Copy the Mac's Wi-Fi…"), #selector(clone), "wifi.router")
         add(L("Bande : ", "Band: ") + (band24 ? "2.4 GHz" : "5 GHz") + L(" (changer)", " (switch)"), #selector(band), "antenna.radiowaves.left.and.right")
         m.addItem(.separator())
         add(sta ? L("Arrêter la carte Wi-Fi", "Stop Wi-Fi card") : L("Utiliser comme 2e carte Wi-Fi", "Use as second Wi-Fi card"), sta ? #selector(stopClient) : #selector(startClient), sta ? "wifi.slash" : "wifi")
@@ -145,6 +152,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add(french ? "English" : "Français", #selector(language), "globe")
         add(L("Voir le journal", "View log"), #selector(log), "doc.text")
         m.addItem(.separator())
+        add(L("Rétablir les réglages par défaut…", "Restore the default settings…"), #selector(resetDefaults), "arrow.counterclockwise")
         add(L("Quitter ce menu", "Quit this menu"), #selector(quit), "power")
     }
 
@@ -202,6 +210,89 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func wps() {
         if helped { _ = ask("wps") }
         else { admin("'\(root)/build/ap/hostapd_cli' -p '\(root)/build/ap/ctrl' -i mtap0 wps_pbc") }
+    }
+
+    func run(_ tool: String, _ args: [String]) -> String {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: tool)
+        p.arguments = args
+        let pipe = Pipe()
+        p.standardOutput = pipe
+        p.standardError = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return "" }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        return String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
+
+    // "Hardware Port: Wi-Fi" followed by its device name.
+    var wifiDevice: String? {
+        var wifi = false
+        for line in run("/usr/sbin/networksetup", ["-listallhardwareports"]).components(separatedBy: "\n") {
+            if line.hasPrefix("Hardware Port:") { wifi = line.contains("Wi-Fi") || line.contains("AirPort") }
+            if wifi, line.hasPrefix("Device:") { return String(line.dropFirst("Device:".count)).trimmingCharacters(in: .whitespaces) }
+        }
+        return nil
+    }
+
+    var currentSSID: String? {
+        guard let dev = wifiDevice else { return nil }
+        let out = run("/usr/sbin/networksetup", ["-getairportnetwork", dev])
+        guard let range = out.range(of: ": ", options: .backwards) else { return nil }
+        let ssid = String(out[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        return ssid.isEmpty ? nil : ssid
+    }
+
+    func replace(_ conf: String, _ key: String, _ value: String) -> String {
+        var lines = conf.components(separatedBy: "\n")
+        lines = lines.map { $0.hasPrefix(key + "=") ? key + "=" + value : $0 }
+        return lines.joined(separator: "\n")
+    }
+
+    @objc func clone() {
+        let path = root + "/build/ap/ap.conf"
+        guard var conf = try? String(contentsOfFile: path, encoding: .utf8) else {
+            return alert(L("Démarrez le point d'accès une première fois.", "Start the access point once first."))
+        }
+        guard let ssid = currentSSID else {
+            return alert(L("Le Mac n'est connecté à aucun réseau Wi-Fi.", "The Mac is not on a Wi-Fi network."))
+        }
+        var pass = run("/usr/bin/security", ["find-generic-password", "-D", "AirPort network password", "-a", ssid, "-w"])
+        if !(8...63).contains(pass.utf8.count) {
+            let field = NSSecureTextField(string: "")
+            field.frame = NSRect(x: 0, y: 0, width: 260, height: 24)
+            let a = NSAlert()
+            a.messageText = L("Mot de passe de « \(ssid) »", "Password for \(ssid)")
+            a.informativeText = L("Le Mac ne le donne pas : saisissez-le une fois, il sera enregistré pour le répéteur.", "The Mac does not give it: type it once, it is saved for the repeater.")
+            a.accessoryView = field
+            a.addButton(withTitle: L("Enregistrer", "Save"))
+            a.addButton(withTitle: L("Annuler", "Cancel"))
+            NSApp.activate(ignoringOtherApps: true)
+            guard a.runModal() == .alertFirstButtonReturn else { return }
+            pass = field.stringValue
+            guard (8...63).contains(pass.utf8.count), !pass.contains(where: { $0.isNewline }) else {
+                return alert(L("Mot de passe invalide (8 à 63 caractères).", "Invalid password (8 to 63 characters)."))
+            }
+        }
+        conf = replace(conf, "ssid", ssid)
+        conf = replace(conf, "wpa_passphrase", pass)
+        if !conf.contains("clone=1") { conf += "\nclone=1" }
+        do { try conf.write(toFile: path, atomically: false, encoding: .utf8) } catch { return alert(error.localizedDescription) }
+        alert(L("Le point d'accès portera le même nom que votre Wi-Fi à chaque démarrage ; le mot de passe est enregistré. Le sous-réseau reste séparé.", "The access point will use your Wi-Fi's name at every start; the password is saved. The subnet stays separate."))
+    }
+
+    @objc func resetDefaults() {
+        let a = NSAlert()
+        a.messageText = L("Rétablir les réglages par défaut ?", "Restore the default settings?")
+        a.informativeText = L("Arrête le point d'accès, retire le partage (NAT, redirection IP) et efface le nom et le mot de passe enregistrés.", "Stops the access point, removes sharing (NAT, IP forwarding) and erases the saved name and password.")
+        a.addButton(withTitle: L("Rétablir", "Restore"))
+        a.addButton(withTitle: L("Annuler", "Cancel"))
+        NSApp.activate(ignoringOtherApps: true)
+        guard a.runModal() == .alertFirstButtonReturn else { return }
+        if helped { _ = ask("stop") }
+        _ = admin("'\(root)/ap/reset.sh' > /var/log/a6210-ap.log 2>&1")
+        starting = false
+        alert(L("Réglages d'origine retablis.", "Default settings restored."))
     }
 
     func alert(_ text: String) {
