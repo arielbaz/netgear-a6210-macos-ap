@@ -110,14 +110,29 @@ public final class Client {
     private let control: ControlSocket
 
     public init(path: String? = nil) throws {
-        guard let path = path ?? DaemonLocation.find() else {
-            throw ControlError("the daemon is not running")
+        // Without a path, the first socket that answers: one left behind by
+        // a daemon that ran as root must not hide one running now.
+        let paths = path.map { [$0] } ??
+            DaemonLocation.candidates.filter { FileManager.default.fileExists(atPath: $0) }
+        var firstError: Error = ControlError("the daemon is not running")
+        for (index, candidate) in paths.enumerated() {
+            do {
+                control = try Client.open(candidate)
+                self.path = candidate
+                return
+            } catch {
+                if index == 0 { firstError = error }
+            }
         }
-        self.path = path
-        control = try ControlSocket(path: path)
+        throw firstError
+    }
+
+    private static func open(_ path: String) throws -> ControlSocket {
+        let control = try ControlSocket(path: path)
         guard try control.request("PING", timeout: 2).hasPrefix("PONG") else {
             throw ControlError("unexpected answer from \(path)")
         }
+        return control
     }
 
     public func status() throws -> [String: String] {
