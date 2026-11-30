@@ -317,10 +317,22 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     var currentSSID: String? {
         guard let dev = wifiDevice else { return nil }
+        func usable(_ text: String) -> String? {
+            let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return name.isEmpty || name.hasPrefix("<redacted>") || name.contains("not associated") ||
+                name.contains("n'est connecté") ? nil : name
+        }
         let out = run("/usr/sbin/networksetup", ["-getairportnetwork", dev])
-        guard let range = out.range(of: ": ", options: .backwards) else { return nil }
-        let ssid = String(out[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
-        return ssid.isEmpty ? nil : ssid
+        if let range = out.range(of: ": ", options: .backwards),
+           let name = usable(String(out[range.upperBound...])) { return name }
+        // networksetup refuses on recent macOS: system_profiler may still know.
+        let lines = run("/usr/sbin/system_profiler", ["SPAirPortDataType"]).components(separatedBy: "\n")
+        if let i = lines.firstIndex(where: { $0.contains("Current Network Information") }), i + 1 < lines.count {
+            var name = lines[i + 1].trimmingCharacters(in: .whitespaces)
+            if name.hasSuffix(":") { name = String(name.dropLast()) }
+            return usable(name)
+        }
+        return nil
     }
 
     func replace(_ conf: String, _ key: String, _ value: String) -> String {
@@ -357,31 +369,41 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard var conf = try? String(contentsOfFile: path, encoding: .utf8) else {
             return alert(L("Démarrez le point d'accès une première fois.", "Start the access point once first."))
         }
-        guard let ssid = currentSSID else {
-            return alert(L("Le Mac n'est connecté à aucun réseau Wi-Fi.", "The Mac is not on a Wi-Fi network."))
+        func value(_ key: String) -> String {
+            conf.components(separatedBy: "\n").first { $0.hasPrefix(key + "=") }
+                .map { String($0.dropFirst(key.count + 1)) } ?? ""
         }
-        var pass = run("/usr/bin/security", ["find-generic-password", "-D", "AirPort network password", "-a", ssid, "-w"])
-        if !(8...63).contains(pass.utf8.count) {
-            let field = NSSecureTextField(string: "")
-            field.frame = NSRect(x: 0, y: 0, width: 260, height: 24)
-            let a = NSAlert()
-            a.messageText = L("Mot de passe de « \(ssid) »", "Password for \(ssid)")
-            a.informativeText = L("Le Mac ne le donne pas : saisissez-le une fois, il sera enregistré pour le répéteur.", "The Mac does not give it: type it once, it is saved for the repeater.")
-            a.accessoryView = field
-            a.addButton(withTitle: L("Enregistrer", "Save"))
-            a.addButton(withTitle: L("Annuler", "Cancel"))
-            NSApp.activate(ignoringOtherApps: true)
-            guard a.runModal() == .alertFirstButtonReturn else { return }
-            pass = field.stringValue
-            guard (8...63).contains(pass.utf8.count), !pass.contains(where: { $0.isNewline }) else {
-                return alert(L("Mot de passe invalide (8 à 63 caractères).", "Invalid password (8 to 63 characters)."))
-            }
+        let ssid = currentSSID ?? value("ssid")
+        var saved = run("/usr/bin/security", ["find-generic-password", "-D", "AirPort network password", "-a", ssid, "-w"])
+        if !(8...63).contains(saved.utf8.count) { saved = value("wpa_passphrase") }
+        let name = NSTextField(string: ssid), pass = NSSecureTextField(string: saved)
+        name.frame = NSRect(x: 0, y: 0, width: 260, height: 24)
+        pass.frame = NSRect(x: 0, y: 0, width: 260, height: 24)
+        let stack = NSStackView(views: [
+            NSTextField(labelWithString: L("Nom du Wi-Fi à répéter", "Wi-Fi network to repeat")), name,
+            NSTextField(labelWithString: L("Mot de passe (8 à 63 caractères)", "Password (8 to 63 characters)")), pass,
+        ])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.frame = NSRect(x: 0, y: 0, width: 260, height: 110)
+        let a = NSAlert()
+        a.messageText = L("Répéteur Wi-Fi : même SSID", "Wi-Fi repeater: same SSID")
+        a.informativeText = L("macOS cache souvent le nom du Wi-Fi : vérifie-le. Le sous-réseau reste séparé.", "macOS often hides the Wi-Fi name: check it. The subnet stays separate.")
+        a.accessoryView = stack
+        a.addButton(withTitle: L("Enregistrer", "Save"))
+        a.addButton(withTitle: L("Annuler", "Cancel"))
+        NSApp.activate(ignoringOtherApps: true)
+        guard a.runModal() == .alertFirstButtonReturn else { return }
+        let s = name.stringValue, p = pass.stringValue
+        guard (1...32).contains(s.utf8.count), (8...63).contains(p.utf8.count),
+              !(s + p).contains(where: { $0.isNewline }) else {
+            return alert(L("Nom ou mot de passe invalide.", "Invalid name or password."))
         }
-        conf = replace(conf, "ssid", ssid)
-        conf = replace(conf, "wpa_passphrase", pass)
+        conf = replace(conf, "ssid", s)
+        conf = replace(conf, "wpa_passphrase", p)
         if !conf.contains("clone=1") { conf += "\nclone=1" }
         do { try conf.write(toFile: path, atomically: false, encoding: .utf8) } catch { return alert(error.localizedDescription) }
-        alert(L("Le point d'accès portera le même nom que votre Wi-Fi à chaque démarrage ; le mot de passe est enregistré. Le sous-réseau reste séparé.", "The access point will use your Wi-Fi's name at every start; the password is saved. The subnet stays separate."))
+        alert(L("Le répéteur portera ce nom. « Désactiver » puis « Activer » pour l'appliquer.", "The repeater will use this name. Turn it off, then on, to apply."))
     }
 
     @objc func resetDefaults() {
