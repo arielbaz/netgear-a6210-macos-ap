@@ -762,6 +762,13 @@ void mt_dev_scan_done(mt_dev *d)
 		d->x.cal.low_gain = -1;
 }
 
+uint16_t mt_dev_eeprom_word(mt_dev *d, unsigned offset)
+{
+	if (!d || (offset & 1) || offset + 1 >= __MT_EE_MAX)
+		return 0xffff;
+	return get_unaligned_le16(d->x.mt76.eeprom.data + offset);
+}
+
 int mt_dev_start(mt_dev *d)
 {
 	struct mt76x02_dev *dev = &d->x;

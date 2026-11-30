@@ -103,6 +103,9 @@ int mt_dev_channel_count(const mt_dev *d);
 void mt_dev_channel_info(const mt_dev *d, int i, struct mt_chan_info *out);
 int mt_dev_find_channel(const mt_dev *d, int freq);
 
+/* A 16-bit word of the EEPROM image, or 0xffff when the offset is invalid. */
+uint16_t mt_dev_eeprom_word(mt_dev *d, unsigned offset);
+
 int mt_dev_start(mt_dev *d);
 void mt_dev_stop(mt_dev *d);
 /* center_freq1 is the centre of the whole 20/40/80 MHz block. */

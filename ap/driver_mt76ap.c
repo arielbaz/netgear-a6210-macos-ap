@@ -570,6 +570,10 @@ static void * mtap_init(struct hostapd_data *hapd, struct wpa_init_params *param
 		goto fail;
 	}
 	ap->dev = d;
+	/* Factory NIC config: bit 7 of NIC_CONF_1 enables the WPS push button. */
+	uint16_t nc1 = mt_dev_eeprom_word(d, 0x36);
+	printf("mtap: eeprom nic_conf_1 %04x, WPS button %s\n", nc1,
+	       (nc1 & 0x80) ? "enabled in the EEPROM" : "disabled in the EEPROM");
 	ap->bpf = -1;
 	const char *wire = getenv("MTAP_WIRE"), *dns = getenv("MTAP_DNS");
 	struct in_addr a;
