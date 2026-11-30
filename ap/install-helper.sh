@@ -26,6 +26,7 @@ for lib in $(otool -L "$DIR/build/ap/hostapd" | awk 'NR>1 && $1 !~ /^\/(usr\/lib
 	name=$(basename "$lib")
 	install -m 755 "$lib" "$DIR/build/ap/$name"
 	install_name_tool -change "$lib" "$DIR/build/ap/$name" "$DIR/build/ap/hostapd"
+	install_name_tool -id "$DIR/build/ap/$name" "$DIR/build/ap/$name"
 	codesign -f -s - "$DIR/build/ap/$name"
 done
 codesign -f -s - "$DIR/build/ap/hostapd"
