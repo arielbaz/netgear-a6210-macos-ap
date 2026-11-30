@@ -9,6 +9,7 @@ cd "$(dirname "$0")/.."
 pkill -f scripts/mt76-up.sh || true	# client mode off
 pkill -x mt76wland || true
 pkill -x hostapd && sleep 5 || true
+rm -rf build/ap/ctrl	# a stale control socket from a killed run blocks hostapd
 if [ ! -f build/ap/ap.conf ]; then	# first run: random password
 	( umask 077
 	printf '%s\n' interface=mtap0 driver=mtap ctrl_interface=build/ap/ctrl ssid=A6210-AP auth_algs=1 wpa=2 \
