@@ -47,4 +47,14 @@ echo "Partage de $OUT via $HOST. Reseau $(sed -n "s/^ssid=//p" build/ap/ap.conf)
 # settings added by later versions
 grep -q '^wps_state=' build/ap/ap.conf || printf '%s\n' wps_state=2 eap_server=1 config_methods=virtual_push_button >> build/ap/ap.conf
 sed -i '' 's|^ctrl_interface=ctrl$|ctrl_interface=build/ap/ctrl|' build/ap/ap.conf
-MTAP_WIRE="$WIRE" MTAP_DNS="${DNS:-1.1.1.1}" build/ap/hostapd -t build/ap/ap.conf 2>&1 | tee build/ap/ap.log
+# radio lines follow hw_mode (g = 2.4 GHz, a = 5 GHz)
+BAND=5
+if grep -q '^hw_mode=g' build/ap/ap.conf; then BAND=2; fi
+sed -i '' -E '/^(channel|ht_capab|vht_|ieee80211ac|supported_rates|basic_rates)/d' build/ap/ap.conf
+if [ $BAND = 2 ]; then
+	printf '%s\n' channel=6 'ht_capab=[SHORT-GI-20]' 'supported_rates=60 90 120 180 240 360 480 540' 'basic_rates=60 120 240' >> build/ap/ap.conf
+else
+	printf '%s\n' channel=36 ieee80211ac=1 'ht_capab=[HT40+][SHORT-GI-20][SHORT-GI-40]' 'vht_capab=[SHORT-GI-80]' \
+		vht_oper_chwidth=1 vht_oper_centr_freq_seg0_idx=42 >> build/ap/ap.conf
+fi
+MTAP_BAND=$BAND MTAP_WIRE="$WIRE" MTAP_DNS="${DNS:-1.1.1.1}" build/ap/hostapd -t build/ap/ap.conf 2>&1 | tee build/ap/ap.log

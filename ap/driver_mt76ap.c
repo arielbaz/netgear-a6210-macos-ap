@@ -20,6 +20,14 @@
 
 #define AP_FREQ 5180	/* channel 36 */
 #define AP_CENTER 5210	/* of the 80 MHz block 36-48 */
+#define AP_FREQ_2G 2437	/* channel 6, 20 MHz */
+
+static int band24(void)
+{
+	const char *b = getenv("MTAP_BAND");
+
+	return b && b[0] == '2';
+}
 
 struct mtap {
 	struct hostapd_data *hapd;
@@ -436,7 +444,7 @@ static void mtap_receive(int sock, void *eloop_ctx, void *sock_ctx)
 		os_memset(&event, 0, sizeof(event));
 		event.rx_mgmt.frame = f;
 		event.rx_mgmt.frame_len = len;
-		event.rx_mgmt.freq = AP_FREQ;
+		event.rx_mgmt.freq = band24() ? AP_FREQ_2G : AP_FREQ;
 		event.rx_mgmt.ssi_signal = m.signal;
 		wpa_supplicant_event(ap->hapd, EVENT_RX_MGMT, &event);
 		return;
@@ -554,7 +562,9 @@ static void * mtap_init(struct hostapd_data *hapd, struct wpa_init_params *param
 	}
 	mt_dev_macaddr(d, ap->mac);
 	if (mt_dev_start(d) ||
-	    mt_dev_set_channel(d, AP_FREQ, MT_WIDTH_80, AP_CENTER, false)) {
+	    (band24() ?
+	     mt_dev_set_channel(d, AP_FREQ_2G, MT_WIDTH_20, AP_FREQ_2G, false) :
+	     mt_dev_set_channel(d, AP_FREQ, MT_WIDTH_80, AP_CENTER, false))) {
 		printf("mtap: cannot start the radio\n");
 		mt_dev_close(d);
 		goto fail;
@@ -737,7 +747,7 @@ static int mtap_sta_add(void *priv, struct hostapd_sta_add_params *params)
 	ap->mcs = ap->max_mcs = 5;
 	ap->sgi = ap->ba_on = false;
 	ap->qos = params->flags & WPA_STA_WMM;
-	if (params->vht_capabilities) {
+	if (params->vht_capabilities && !band24()) {
 		u16 map = le_to_host16(params->vht_capabilities->vht_supported_mcs_set.rx_map);
 		ap->phy = MT_PHY_VHT;
 		ap->nss = ((map >> 2) & 3) == 3 ? 1 : 2;
@@ -749,7 +759,7 @@ static int mtap_sta_add(void *priv, struct hostapd_sta_add_params *params)
 		u16 info = le_to_host16(params->ht_capabilities->ht_capabilities_info);
 		ap->phy = MT_PHY_HT;
 		ap->nss = params->ht_capabilities->supported_mcs_set[1] ? 2 : 1;
-		ap->bw = (info & HT_CAP_INFO_SUPP_CHANNEL_WIDTH_SET) ? MT_WIDTH_40 : MT_WIDTH_20;
+		ap->bw = !band24() && (info & HT_CAP_INFO_SUPP_CHANNEL_WIDTH_SET) ? MT_WIDTH_40 : MT_WIDTH_20;
 		ap->sgi = info & (ap->bw ? HT_CAP_INFO_SHORT_GI40MHZ : HT_CAP_INFO_SHORT_GI20MHZ);
 		ap->max_mcs = 7;
 		ap->mcs = 4;
@@ -842,6 +852,16 @@ static struct hostapd_hw_modes * mtap_hw_features(void *priv, u16 *num, u16 *fla
 	m->vht_capab = VHT_CAP_SHORT_GI_80;
 	WPA_PUT_LE16(m->vht_mcs_set, 0xfffa);
 	WPA_PUT_LE16(m->vht_mcs_set + 4, 0xfffa);
+	if (band24()) {	/* one channel, HT20 */
+		m->mode = HOSTAPD_MODE_IEEE80211G;
+		m->num_channels = 1;
+		m->channels[0].chan = 6;
+		m->channels[0].freq = AP_FREQ_2G;
+		m->channels[0].allowed_bw = HOSTAPD_CHAN_WIDTH_20;
+		m->ht_capab = HT_CAP_INFO_SHORT_GI20MHZ;
+		m->vht_capab = 0;
+		os_memset(m->vht_mcs_set, 0, sizeof(m->vht_mcs_set));
+	}
 	*num = 1;
 	*flags = 0;
 	*dfs = 0;

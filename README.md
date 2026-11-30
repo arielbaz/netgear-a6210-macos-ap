@@ -91,3 +91,5 @@ A DriverKit experiment (publishing the interface when the extension starts)
 crashed in a loop and caused a kernel panic on the test Mac. It was never
 committed here. Do not rely on the DriverKit extension of this fork; the access
 point does not need it.
+
+- 2.4 GHz option (channel 6, 20 MHz), switchable from the menu: **untested**. Reinstall the helper after updating.

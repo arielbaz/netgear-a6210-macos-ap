@@ -119,6 +119,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add(on ? L("Arrêter le répéteur Wi-Fi", "Stop Wi-Fi repeater") : L("Démarrer le répéteur Wi-Fi (point d'accès)", "Start Wi-Fi repeater (access point)"), on ? #selector(stop) : #selector(start), on ? "stop.circle" : "play.circle")
         if on { add(L("WPS : appairer un appareil", "WPS: pair a device"), #selector(wps), "dot.radiowaves.left.and.right") }
         add(L("Nom et mot de passe…", "Name and password…"), #selector(settings), "key")
+        add(L("Bande : ", "Band: ") + (band24 ? "2.4 GHz" : "5 GHz") + L(" (changer)", " (switch)"), #selector(band), "antenna.radiowaves.left.and.right")
         m.addItem(.separator())
         add(sta ? L("Arrêter la carte Wi-Fi", "Stop Wi-Fi card") : L("Utiliser comme 2e carte Wi-Fi", "Use as second Wi-Fi card"), sta ? #selector(stopClient) : #selector(startClient), sta ? "wifi.slash" : "wifi")
         if sta && FileManager.default.fileExists(atPath: "/Applications/MT76.app") { add(L("Choisir un réseau…", "Choose a network…"), #selector(networks), "list.bullet") }
@@ -224,6 +225,18 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc func password() { NSWorkspace.shared.open([URL(fileURLWithPath: root + "/build/ap/ap.conf")], withApplicationAt: URL(fileURLWithPath: "/System/Applications/TextEdit.app"), configuration: NSWorkspace.OpenConfiguration()) }
     @objc func log() { NSWorkspace.shared.open([URL(fileURLWithPath: (helped ? helper : root) + "/build/ap/ap.log")], withApplicationAt: URL(fileURLWithPath: "/System/Applications/Utilities/Console.app"), configuration: NSWorkspace.OpenConfiguration()) }
+    var band24: Bool {
+        (try? String(contentsOfFile: root + "/build/ap/ap.conf", encoding: .utf8))?.contains("\nhw_mode=g") ?? false
+    }
+    @objc func band() {
+        let path = root + "/build/ap/ap.conf"
+        guard var conf = try? String(contentsOfFile: path, encoding: .utf8) else {
+            return alert(L("Démarrez le point d'accès une première fois.", "Start the access point once first."))
+        }
+        conf = conf.replacingOccurrences(of: band24 ? "\nhw_mode=g" : "\nhw_mode=a", with: band24 ? "\nhw_mode=a" : "\nhw_mode=g")
+        do { try conf.write(toFile: path, atomically: false, encoding: .utf8) } catch { return alert(error.localizedDescription) }
+        alert(L("Appliqué au prochain démarrage (arrêtez puis démarrez).", "Applied at next start (stop, then start)."))
+    }
     @objc func language() {
         UserDefaults.standard.set(french ? "en" : "fr", forKey: "language")
         refresh()
