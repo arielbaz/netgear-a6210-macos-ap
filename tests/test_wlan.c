@@ -579,8 +579,9 @@ static void test_pmf_optional(void)
 	uint8_t token = 0;
 	int disc;
 
+	/* The supplicant leaves PMF off when the access point lacks it. */
 	ap_without_pmf = true;
-	REQUIRE(connect_station(true));
+	REQUIRE(connect_station(false));
 	install_keys(false);
 	drain_tx();
 	wlan_get_status(w, &before);
@@ -605,6 +606,27 @@ static void test_pmf_optional(void)
 	CHECK(ev.disconnected == disc + 1);
 	CHECK(wlan_get_state(w) == WLAN_IDLE);
 	ap_without_pmf = false;
+}
+
+/*
+ * A beacon without PMF does not overrule the supplicant: a forged one
+ * must not turn protection off.
+ */
+static void test_pmf_beacon_no_downgrade(void)
+{
+	int disc, unprot;
+
+	ap_without_pmf = true;
+	REQUIRE(connect_station(true));
+	install_keys(true);
+	disc = ev.disconnected;
+	unprot = ev.unprot;
+	ap_deauth(dev.mac);
+	CHECK(ev.disconnected == disc && ev.unprot == unprot + 1);
+	CHECK(wlan_get_state(w) == WLAN_ASSOCIATED);
+	ap_without_pmf = false;
+	wlan_deauthenticate(w, AP, REASON_LEAVING);
+	drain_tx();
 }
 
 static void ap_deauth(const uint8_t *da)
@@ -858,6 +880,7 @@ int main(void)
 	test_block_ack_retry();
 	test_block_ack_late();
 	test_pmf_optional();
+	test_pmf_beacon_no_downgrade();
 	wlan_deauthenticate(w, AP, REASON_LEAVING);
 	test_mfp();
 	test_timeouts();

@@ -785,7 +785,13 @@ static int drv_associate(void *priv,
 	req.ies_len = params->wpa_ie_len;
 	req.privacy = params->key_mgmt_suite != WPA_KEY_MGMT_NONE ||
 		params->pairwise_suite != WPA_CIPHER_NONE;
-	req.mfp = params->mgmt_frame_protection != NO_MGMT_FRAME_PROTECTION;
+	/*
+	 * wpa_supplicant turns "optional" into "required" when the access
+	 * point advertises protection, and the 4-way handshake checks the
+	 * access point's RSN element it decided from. Left at "optional", the
+	 * access point cannot do it, and protection is not used.
+	 */
+	req.mfp = params->mgmt_frame_protection == MGMT_FRAME_PROTECTION_REQUIRED;
 
 	ret = wlan_associate(drv->wl, &req);
 	drv_kick(drv);

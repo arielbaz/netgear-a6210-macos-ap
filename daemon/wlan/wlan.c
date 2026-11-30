@@ -577,12 +577,14 @@ int wlan_associate(wlan *w, const struct wlan_assoc_request *req)
 	w->signal = b->signal;
 	w->privacy = req->privacy;
 	/*
-	 * Protection is in use only when both sides can do it: the
-	 * supplicant asks for it when it is merely allowed, too.
+	 * The supplicant decides, from the RSN element it later verifies in
+	 * the handshake. A beacon heard here is not authenticated, so it never
+	 * turns protection off: that would let a forged one disable it.
 	 */
-	w->mfp = req->mfp && ap.rsn_mfpc;
+	w->mfp = req->mfp;
 	if (req->mfp && !ap.rsn_mfpc)
-		wlan_log(w, "the access point cannot protect management frames");
+		wlan_log(w, "this beacon does not offer management frame "
+			 "protection; using it anyway, as the supplicant asked");
 	memcpy(w->ssid, req->ssid, req->ssid_len);
 	w->ssid_len = req->ssid_len;
 	choose_width(w);
