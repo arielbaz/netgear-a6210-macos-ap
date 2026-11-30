@@ -6,6 +6,10 @@ cd "$(dirname "$0")/.."
 APP="build/ap/A6210 AP.app"
 mkdir -p "$APP/Contents/MacOS"
 swiftc -O ap/menu.swift -o "$APP/Contents/MacOS/A6210AP"
+ICONS=build/ap/AppIcon.iconset
+mkdir -p "$ICONS" "$APP/Contents/Resources"
+"$APP/Contents/MacOS/A6210AP" --icon "$ICONS"
+iconutil -c icns "$ICONS" -o "$APP/Contents/Resources/AppIcon.icns"
 cat > "$APP/Contents/Info.plist" <<PL
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
@@ -14,6 +18,7 @@ cat > "$APP/Contents/Info.plist" <<PL
 <key>CFBundleName</key><string>A6210 AP</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSUIElement</key><true/>
+<key>CFBundleIconFile</key><string>AppIcon</string>
 <key>APRoot</key><string>$PWD</string>
 </dict></plist>
 PL

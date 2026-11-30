@@ -3,6 +3,7 @@
 # Starts the access point and shares the Mac's connection. Ctrl-C stops it and
 # undoes the network changes.   sudo ap/start.sh
 set -euo pipefail
+trap 'echo "start.sh: echec ligne $LINENO: $BASH_COMMAND"' ERR
 [ "$(id -u)" = 0 ] || { echo "Lancer avec sudo"; exit 1; }
 cd "$(dirname "$0")/.."
 pkill -f scripts/mt76-up.sh || true	# client mode off
@@ -21,7 +22,7 @@ if [ ! -f build/ap/ap.conf ]; then	# first run: random password
 fi
 OUT=$(route -n get default | awk '/interface:/{print $2}')
 [ -n "$OUT" ] || { echo "Le Mac n'a pas de connexion Internet"; exit 1; }
-DNS=$(scutil --dns | awk '/nameserver\[0\]/ && $3 ~ /^[0-9]+\./ && $3 !~ /^127\./ {print $3; exit}')
+DNS=$(scutil --dns | awk '/nameserver\[0\]/ && $3 ~ /^[0-9]+\./ && $3 !~ /^127\./ {print $3; exit}' || true)
 FWD=$(sysctl -n net.inet.ip.forwarding)
 HOST="" WIRE="" TOKEN=""
 cleanup() {

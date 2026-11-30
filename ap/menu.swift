@@ -4,6 +4,53 @@ import Cocoa
 
 let root = Bundle.main.object(forInfoDictionaryKey: "APRoot") as! String
 
+// Original artwork: a USB stick sending Wi-Fi waves, drawn on a 100 x 100 grid.
+func stick(_ size: CGFloat, _ color: NSColor, tile: Bool = false) -> NSImage {
+    NSImage(size: NSSize(width: size, height: size), flipped: false) { _ in
+        let t = NSAffineTransform()
+        t.scale(by: size / 100)
+        t.concat()
+        if tile {
+            let back = NSBezierPath(roundedRect: NSRect(x: 8, y: 8, width: 84, height: 84), xRadius: 19, yRadius: 19)
+            NSGradient(starting: NSColor(red: 0.05, green: 0.22, blue: 0.55, alpha: 1),
+                       ending: NSColor(red: 0.10, green: 0.55, blue: 0.90, alpha: 1))?.draw(in: back, angle: 90)
+            let inner = NSAffineTransform()
+            inner.translateX(by: 17, yBy: 16)
+            inner.scale(by: 0.66)
+            inner.concat()
+        }
+        color.set()
+        NSBezierPath(roundedRect: NSRect(x: 30, y: 18, width: 40, height: 38), xRadius: 8, yRadius: 8).fill()
+        NSBezierPath(rect: NSRect(x: 39, y: 3, width: 22, height: 13)).fill()
+        NSBezierPath(ovalIn: NSRect(x: 44, y: 60, width: 12, height: 12)).fill()
+        for r in [20.0, 33.0] {
+            let arc = NSBezierPath()
+            arc.appendArc(withCenter: NSPoint(x: 50, y: 62), radius: r, startAngle: 40, endAngle: 140)
+            arc.lineWidth = 8
+            arc.lineCapStyle = .round
+            arc.stroke()
+        }
+        return true
+    }
+}
+
+// "--icon DIR" renders the application icon set, used by menu.sh.
+func writeIcons(_ dir: String) throws {
+    for base in [16, 32, 128, 256, 512] {
+        for scale in [1, 2] {
+            let px = base * scale
+            let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: px, pixelsHigh: px, bitsPerSample: 8,
+                samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+            stick(CGFloat(px), .white, tile: true).draw(in: NSRect(x: 0, y: 0, width: px, height: px))
+            NSGraphicsContext.restoreGraphicsState()
+            let name = "icon_\(base)x\(base)\(scale == 2 ? "@2x" : "").png"
+            try rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: dir + "/" + name))
+        }
+    }
+}
+
 final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     let menu = NSMenu()
@@ -28,7 +75,19 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return p.terminationStatus == 0
     }
 
-    func refresh() { item.button?.title = running ? "AP ●" : client ? "Wi-Fi 2 ●" : "MT76 ○" }
+    var starting = false
+
+    func refresh() {
+        let on = running, sta = client
+        let title = on ? "AP actif" : sta ? "Wi-Fi 2" : starting ? "Démarrage…" : "AP arrêté"
+        let color: NSColor? = on || sta ? .systemGreen : starting ? .systemOrange : nil
+        let image = stick(18, color ?? .black)
+        image.isTemplate = color == nil
+        item.button?.image = image
+        item.button?.imagePosition = .imageLeading
+        item.button?.attributedTitle = NSAttributedString(string: " " + title,
+            attributes: [.foregroundColor: color ?? NSColor.labelColor])
+    }
 
     func menuNeedsUpdate(_ m: NSMenu) {
         m.removeAllItems()
@@ -36,24 +95,26 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let sta = client
         m.addItem(withTitle: on ? "Mode : point d'accès" : sta ? "Mode : carte Wi-Fi" : "Adaptateur inactif", action: nil, keyEquivalent: "")
         m.addItem(.separator())
-        add(on ? "Arrêter le point d'accès" : "Démarrer le point d'accès", on ? #selector(stop) : #selector(start))
-        if on { add("WPS : appairer un appareil", #selector(wps)) }
-        add("Nom et mot de passe…", #selector(settings))
+        add(on ? "Arrêter le point d'accès" : "Démarrer le point d'accès", on ? #selector(stop) : #selector(start), on ? "stop.circle" : "play.circle")
+        if on { add("WPS : appairer un appareil", #selector(wps), "dot.radiowaves.left.and.right") }
+        add("Nom et mot de passe…", #selector(settings), "key")
         m.addItem(.separator())
-        add(sta ? "Arrêter la carte Wi-Fi" : "Utiliser comme 2e carte Wi-Fi", sta ? #selector(stopClient) : #selector(startClient))
-        if sta { add("Choisir un réseau…", #selector(networks)) }
+        add(sta ? "Arrêter la carte Wi-Fi" : "Utiliser comme 2e carte Wi-Fi", sta ? #selector(stopClient) : #selector(startClient), sta ? "wifi.slash" : "wifi")
+        if sta { add("Choisir un réseau…", #selector(networks), "list.bullet") }
         m.addItem(.separator())
-        add("Voir le journal", #selector(log))
+        add("Voir le journal", #selector(log), "doc.text")
         m.addItem(.separator())
-        add("Quitter ce menu", #selector(quit))
+        add("Quitter ce menu", #selector(quit), "power")
     }
 
-    func add(_ title: String, _ action: Selector) {
-        menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
+    func add(_ title: String, _ action: Selector, _ symbol: String) {
+        let entry = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
+        entry.target = self
+        entry.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
     }
 
     // macOS asks for the administrator password itself.
-    func admin(_ command: String) {
+    @discardableResult func admin(_ command: String) -> Bool {
         let quoted = command.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
         var error: NSDictionary?
         NSAppleScript(source: "do shell script \"\(quoted)\" with administrator privileges")?.executeAndReturnError(&error)
@@ -63,11 +124,33 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             a.runModal()
         }
         refresh()
+        return error == nil
     }
 
-    @objc func start() { admin("nohup '\(root)/ap/start.sh' > /dev/null 2>&1 &") }
+    @objc func start() {
+        starting = true
+        refresh()
+        guard admin("'\(root)/ap/start.sh' > /var/log/a6210-ap.log 2>&1 < /dev/null &") else {
+            starting = false
+            return refresh()
+        }
+        wait(30)
+    }
+
+    // Shows the green state as soon as hostapd stays up; reports a failure otherwise.
+    func wait(_ seconds: Int, _ alive: Int = 0) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            let up = self.running ? alive + 1 : 0
+            if up < 3 && seconds > 0 { self.refresh(); return self.wait(seconds - 1, up) }
+            self.starting = false
+            self.refresh()
+            if up > 0 { return }
+            let text = (try? String(contentsOfFile: "/var/log/a6210-ap.log", encoding: .utf8)) ?? "aucun journal"
+            self.alert("Échec du démarrage :\n" + text.suffix(600))
+        }
+    }
     @objc func stop() { admin("/usr/bin/pkill -x hostapd") }
-    @objc func startClient() { admin("/usr/bin/pkill -x hostapd; sleep 5; nohup '\(root)/scripts/mt76-up.sh' > /var/log/mt76-client.log 2>&1 &") }
+    @objc func startClient() { admin("/usr/bin/pkill -x hostapd; sleep 5; '\(root)/scripts/mt76-up.sh' > /var/log/mt76-client.log 2>&1 < /dev/null &") }
     @objc func stopClient() { admin("/usr/bin/pkill -f scripts/mt76-up.sh; /usr/bin/pkill -x mt76wland; true") }
     // The network picker is the menu bar app of mt76-osx.
     @objc func networks() {
@@ -117,6 +200,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func quit() { NSApp.terminate(nil) }
 }
 
+if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--icon" {
+    try writeIcons(CommandLine.arguments[2])
+    exit(0)
+}
 let app = NSApplication.shared
 let delegate = App()
 app.delegate = delegate
