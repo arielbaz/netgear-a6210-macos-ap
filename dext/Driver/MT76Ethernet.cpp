@@ -283,6 +283,7 @@ kern_return_t IMPL(MT76Ethernet, NewUserClient)
 	if (type != 0)
 		return kIOReturnBadArgument;
 	ret = Create(this, "UserClientProperties", &service);
+	LOG("user client: type %u, Create 0x%x, service %p", type, ret, service);
 	if (ret != kIOReturnSuccess)
 		return ret;
 	*userClient = OSDynamicCast(IOUserClient, service);
