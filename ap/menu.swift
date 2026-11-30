@@ -51,6 +51,20 @@ func writeIcons(_ dir: String) throws {
     }
 }
 
+// A raster image drawn at Retina resolution: sharp in the menu bar.
+func raster(_ px: CGFloat, _ color: NSColor, tile: Bool = false) -> NSImage {
+    let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(px), pixelsHigh: Int(px),
+        bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+        colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+    stick(px, color, tile: tile).draw(in: NSRect(x: 0, y: 0, width: px, height: px))
+    NSGraphicsContext.restoreGraphicsState()
+    let image = NSImage(size: NSSize(width: px / 2, height: px / 2))
+    image.addRepresentation(rep)
+    return image
+}
+
 // French or English: the system language, unless chosen in the menu.
 var french: Bool {
     (UserDefaults.standard.string(forKey: "language") ?? Locale.preferredLanguages.first ?? "en").hasPrefix("fr")
@@ -101,7 +115,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let on = running, sta = client
         let title = on ? L("AP actif", "AP on") : sta ? "Wi-Fi 2" : starting ? L("Démarrage…", "Starting…") : L("AP arrêté", "AP off")
         let color: NSColor? = on || sta ? .systemGreen : starting ? .systemOrange : nil
-        let image = stick(18, color ?? .black)
+        let image = raster(36, color ?? .black)
         image.isTemplate = color == nil
         item.button?.image = image
         item.button?.imagePosition = .imageLeading
@@ -111,6 +125,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ m: NSMenu) {
         m.removeAllItems()
+        let head = m.addItem(withTitle: "A6210 AP", action: nil, keyEquivalent: "")
+        head.image = NSApp.applicationIconImage
+        head.isEnabled = false
+        m.addItem(.separator())
         let on = running
         let sta = client
         let state = m.addItem(withTitle: on ? L("Mode : répéteur / point d'accès", "Mode: repeater / access point") : sta ? L("Mode : carte Wi-Fi", "Mode: Wi-Fi card") : L("Adaptateur inactif", "Adapter idle"), action: nil, keyEquivalent: "")

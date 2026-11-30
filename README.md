@@ -1,3 +1,5 @@
+<img src="docs/icon.png" width="120" align="right" alt="A6210 AP">
+
 # Netgear A6210 Wi-Fi access point for macOS (Apple silicon)
 
 Turns a **Netgear A6210** USB adapter (MediaTek MT7612U, `0846:9053`) into a
