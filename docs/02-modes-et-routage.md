@@ -83,6 +83,26 @@ ap/menu.sh           # construit et installe l'application graphique
 ```
 Journaux : `/var/log/a6210-ap.log`, `/var/log/a6210-helper.log`.
 
+## La carte réseau visible dans Réglages Réseau
+
+Le mode « Carte Wi-Fi » de l'application crée une **vraie interface IP** `utunN`
+(sans extension système, donc sans panic) : macOS la liste dans
+Réglages > Réseau comme un service réseau, utilisable par les applications et
+par Partage Internet.
+
+```sh
+MT76_UTUN_ADDR=10.0.0.2 MT76_UTUN_GW=10.0.0.1 sudo -E scripts/mt76-up.sh --netif utun
+```
+
+Le backend (`daemon/netif/netif_utun.c`) fait le pont IP ↔ Ethernet : il apprend
+la MAC de la passerelle par ARP, répond aux ARP pour sa propre adresse et
+envoie un paquet IP par trame Ethernet. La fenêtre graphique fournit les deux
+adresses et le bouton Démarrer/Arrêter.
+
+Limites : c'est une interface de type « tunnel », pas une carte Wi-Fi (pas de
+menu Wi-Fi, pas de scan) ; les adresses sont à fournir ; le chemin ARP/utun n'est
+pas encore testé sur matériel.
+
 ## Mode carte Wi-Fi cliente
 
 La clé sert de deuxième carte Wi-Fi pour le Mac (« Utiliser comme 2e carte

@@ -22,6 +22,10 @@ final class DashboardModel: ObservableObject {
     @Published var clients: [Client] = []
     @Published var busy = false
     @Published var message: String?
+    @Published var mode = 0		/* 0: access point, 1: Wi-Fi card */
+    @Published var clientRunning = false
+    @Published var utunAddr = UserDefaults.standard.string(forKey: "utunAddr") ?? "10.0.0.2"
+    @Published var utunGw = UserDefaults.standard.string(forKey: "utunGw") ?? "10.0.0.1"
 
     @Published var editSSID = ""
     @Published var editPassword = ""
@@ -99,6 +103,7 @@ final class DashboardModel: ObservableObject {
 
     func reload() {
         running = !run("/usr/bin/pgrep", ["-x", "hostapd"]).isEmpty
+        clientRunning = !run("/usr/bin/pgrep", ["-x", "mt76wland"]).isEmpty
         let usb = run("/usr/sbin/ioreg", ["-p", "IOUSB", "-w0"])
         plugged = usb.contains("A6210") || usb.contains("9053")
         ssid = conf("ssid")
@@ -273,6 +278,26 @@ final class DashboardModel: ObservableObject {
         reload()
     }
 
+    func startClient() {
+        UserDefaults.standard.set(utunAddr, forKey: "utunAddr")
+        UserDefaults.standard.set(utunGw, forKey: "utunGw")
+        busy = true
+        _ = admin("/usr/bin/pkill -x hostapd; sleep 1; MT76_UTUN_ADDR=\(utunAddr) MT76_UTUN_GW=\(utunGw) '\(root)/scripts/mt76-up.sh' --netif utun > /var/log/mt76-client.log 2>&1 < /dev/null &")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            self?.busy = false
+            self?.reload()
+        }
+    }
+
+    func stopClient() {
+        busy = true
+        _ = admin("/usr/bin/pkill -9 -f scripts/mt76-up.sh; /usr/bin/pkill -9 -x mt76wland; true")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            self?.busy = false
+            self?.reload()
+        }
+    }
+
     func wps() {
         if helped {
             send("wps")
@@ -280,6 +305,12 @@ final class DashboardModel: ObservableObject {
             _ = admin("'\(root)/build/ap/hostapd_cli' -p '\(root)/build/ap/ctrl' -i mtap0 wps_pbc")
         }
         message = "WPS pendant 2 minutes : lance l'appairage sur l'appareil."
+    }
+
+    func openClientLog() {
+        NSWorkspace.shared.open([URL(fileURLWithPath: "/var/log/mt76-client.log")],
+                                withApplicationAt: URL(fileURLWithPath: "/System/Applications/Utilities/Console.app"),
+                                configuration: NSWorkspace.OpenConfiguration())
     }
 
     func openLog() {
@@ -313,6 +344,40 @@ struct Dashboard: View {
                     set: { _ in model.toggle() }))
                     .toggleStyle(.switch)
                     .disabled(model.busy || (!model.plugged && !model.running))
+            }
+
+            Picker("", selection: $model.mode) {
+                Text("Répéteur Wi-Fi").tag(0)
+                Text("Carte Wi-Fi").tag(1)
+            }
+            .pickerStyle(.segmented)
+            .onChange(of: model.mode) { _, new in
+                if new == 0 && model.clientRunning { model.stopClient() }
+                if new == 1 && model.running { model.stop() }
+            }
+
+            if model.mode == 1 {
+                GroupBox("La clé comme carte réseau") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(model.clientRunning
+                             ? "Carte active : une interface (utun) apparaît dans Réglages > Réseau."
+                             : "Carte arrêtée.")
+                            .foregroundStyle(model.clientRunning ? Color.secondary : Color.secondary)
+                        HStack {
+                            Text("Adresse IP"); TextField("10.0.0.2", text: $model.utunAddr).frame(width: 130)
+                            Text("Passerelle"); TextField("10.0.0.1", text: $model.utunGw).frame(width: 130)
+                        }
+                        HStack {
+                            Button(model.clientRunning ? "Arrêter la carte" : "Démarrer la carte") {
+                                model.clientRunning ? model.stopClient() : model.startClient()
+                            }
+                            .disabled(model.busy || (!model.plugged && !model.clientRunning))
+                            Button("Journal") { model.openClientLog() }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(6)
+                }
             }
 
             GroupBox("Appareils connectés (\(model.clients.count))") {
