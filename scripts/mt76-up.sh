@@ -7,7 +7,9 @@
 #   scripts/mt76-up.sh             no root: joins networks and tests the link
 #                                  with its own DHCP and ping (netif "test")
 #
-# Options: --netif test|feth|dext|none, --verbose
+# Options: --netif test|feth|utun|dext|none, --verbose
+#   --netif utun needs MT76_UTUN_ADDR and MT76_UTUN_GW (IPv4), for example
+#   MT76_UTUN_ADDR=10.0.0.2 MT76_UTUN_GW=10.0.0.1 sudo -E scripts/mt76-up.sh --netif utun
 set -u
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -25,7 +27,7 @@ while [ $# -gt 0 ]; do
 	case "$1" in
 	--netif) netif="${2:-}"; shift 2 ;;
 	--verbose) verbose="-d"; shift ;;
-	*) echo "usage: $0 [--netif test|feth|dext|none] [--verbose]" >&2; exit 64 ;;
+	*) echo "usage: $0 [--netif test|feth|utun|dext|none] [--verbose]" >&2; exit 64 ;;
 	esac
 done
 

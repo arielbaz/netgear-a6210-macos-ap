@@ -4,6 +4,7 @@
  *   test  a built-in DHCP and ping client that checks the link (no privileges)
  *   feth  a macOS feth interface pair bridged with BPF (root)
  *   dext  the DriverKit Ethernet interface
+ *   utun  a real IP interface (no extension), with a minimal ARP client
  *   none  discard everything
  */
 #ifndef MT76_OSX_NETIF_H
@@ -52,6 +53,8 @@ struct netif *netif_test_create(const uint8_t mac[6], netif_log_cb log);
 struct netif *netif_feth_create(const uint8_t mac[6], netif_log_cb log,
 				char *err, size_t errlen);
 struct netif *netif_dext_create(const uint8_t mac[6], netif_log_cb log,
+				char *err, size_t errlen);
+struct netif *netif_utun_create(const uint8_t mac[6], netif_log_cb log,
 				char *err, size_t errlen);
 
 #endif

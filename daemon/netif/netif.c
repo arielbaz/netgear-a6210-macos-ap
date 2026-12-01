@@ -40,6 +40,8 @@ struct netif *netif_create(const char *kind, const uint8_t mac[6],
 		return netif_feth_create(mac, log, err, errlen);
 	if (!strcmp(kind, "dext"))
 		return netif_dext_create(mac, log, err, errlen);
+	if (!strcmp(kind, "utun"))
+		return netif_utun_create(mac, log, err, errlen);
 	if (!strcmp(kind, "none")) {
 		n = calloc(1, sizeof(*n));
 		if (n)
