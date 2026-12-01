@@ -176,6 +176,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             none.isEnabled = false
         }
         add(L("Nom et mot de passe…", "Name and password…"), #selector(settings), "key")
+        add(L("Adressage IP…", "IP addressing…"), #selector(addressing), "number")
         let same = m.addItem(withTitle: L("Répéteur Wi-Fi : même SSID que le Mac", "Wi-Fi repeater: same SSID as the Mac"), action: #selector(toggleClone), keyEquivalent: "")
         same.target = self
         same.state = cloneEnabled ? .on : .off
@@ -374,6 +375,58 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return alert(L("Le répéteur garde son propre nom.", "The repeater keeps its own name."))
         }
         clone()
+    }
+
+    func dhcpValue(_ key: String) -> String {
+        let text = (try? String(contentsOfFile: root + "/build/ap/dhcp.conf", encoding: .utf8)) ?? ""
+        for line in text.components(separatedBy: "\n") where line.hasPrefix(key + "=") {
+            return String(line.dropFirst(key.count + 1))
+        }
+        return ""
+    }
+
+    @objc func addressing() {
+        let first = NSTextField(string: dhcpValue("start").isEmpty ? "192.168.77.10" : dhcpValue("start"))
+        let last = NSTextField(string: dhcpValue("end").isEmpty ? "192.168.77.136" : dhcpValue("end"))
+        let lease = NSTextField(string: dhcpValue("lease").isEmpty ? "3600" : dhcpValue("lease"))
+        for field in [first, last, lease] { field.frame = NSRect(x: 0, y: 0, width: 200, height: 24) }
+        let stack = NSStackView(views: [
+            NSTextField(labelWithString: L("Première adresse", "First address")), first,
+            NSTextField(labelWithString: L("Dernière adresse", "Last address")), last,
+            NSTextField(labelWithString: L("Durée du bail (secondes)", "Lease time (seconds)")), lease,
+            NSTextField(labelWithString: L("Réservations : lignes reserve=MAC=IP dans build/ap/dhcp.conf", "Reservations: reserve=MAC=IP lines in build/ap/dhcp.conf")),
+        ])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.frame = NSRect(x: 0, y: 0, width: 320, height: 190)
+        let a = NSAlert()
+        a.messageText = L("Adressage des clients", "Client addressing")
+        a.informativeText = L("Réseau 192.168.77.0/24, passerelle 192.168.77.1. Jusqu'à 127 clients.", "192.168.77.0/24, gateway 192.168.77.1. Up to 127 clients.")
+        a.accessoryView = stack
+        a.addButton(withTitle: L("Enregistrer", "Save"))
+        a.addButton(withTitle: L("Annuler", "Cancel"))
+        NSApp.activate(ignoringOtherApps: true)
+        guard a.runModal() == .alertFirstButtonReturn else { return }
+        func octets(_ text: String) -> [Int]? {
+            let parts = text.split(separator: ".").compactMap { Int($0) }
+            return parts.count == 4 && parts.allSatisfy { (0...255).contains($0) } ? parts : nil
+        }
+        guard let f = octets(first.stringValue), let l = octets(last.stringValue),
+              f[0] == 192, f[1] == 168, f[2] == 77, l[0] == 192, l[1] == 168, l[2] == 77,
+              f[3] >= 2, l[3] <= 254, f[3] <= l[3], l[3] - f[3] < 127,
+              let seconds = Int(lease.stringValue), seconds >= 60 else {
+            return alert(L("Plage invalide (192.168.77.2 à .254, 127 adresses au plus, bail ≥ 60 s).", "Invalid range (192.168.77.2 to .254, at most 127 addresses, lease ≥ 60 s)."))
+        }
+        var kept = ((try? String(contentsOfFile: root + "/build/ap/dhcp.conf", encoding: .utf8)) ?? "")
+            .components(separatedBy: "\n")
+            .filter { !$0.hasPrefix("start=") && !$0.hasPrefix("end=") && !$0.hasPrefix("lease=") }
+        if kept == [""] { kept = [] }
+        kept.append("start=" + first.stringValue)
+        kept.append("end=" + last.stringValue)
+        kept.append("lease=\(seconds)")
+        do { try (kept.joined(separator: "\n") + "\n").write(toFile: root + "/build/ap/dhcp.conf", atomically: false, encoding: .utf8) }
+        catch { return alert(error.localizedDescription) }
+        alert(L("Appliqué au prochain démarrage du répéteur.", "Applied at the next start of the repeater."))
     }
 
     @objc func clone() {

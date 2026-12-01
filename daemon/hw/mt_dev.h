@@ -81,8 +81,12 @@ struct mt_rx_info {
 #define MT_WCID_AP	0
 /* No station entry: group frames, or a peer that has none. */
 #define MT_WCID_NONE	0xff
-/* Access point peers: wcid 1 to MT_WCID_STA_MAX. */
-#define MT_WCID_STA_MAX	8
+/*
+ * Access point peers: wcid 1 to MT_WCID_STA_MAX. The hardware table has 128
+ * entries; 0 is kept for the station mode (the associated access point) and
+ * 247-254 are the per-interface entries.
+ */
+#define MT_WCID_STA_MAX	127
 
 /*
  * Receive transfers are started before the hardware is initialised and stopped

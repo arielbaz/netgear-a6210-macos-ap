@@ -30,10 +30,10 @@ static int band24(void)
 }
 
 /* DHCP pool: 192.168.77.10 to 192.168.77.70 */
-#define NET_LEASES	61
+#define NET_LEASES	127
 
 struct mtap_sta {
-	bool used, have_ptk, ps;
+	bool used, have_ptk, ps, first_frame;
 	u8 addr[ETH_ALEN];
 	int wcid;
 	enum mt_phy phy;
@@ -43,7 +43,7 @@ struct mtap_sta {
 	u16 aid;
 	int signal;
 	unsigned long win_ok, win_fail, win_retries, tx_ok, tx_drop, tx_wait;
-	struct { u16 len; u8 f[1536]; } q[32];
+	struct { u16 len; u8 f[1536]; } q[16];
 	unsigned q_head, q_len;
 };
 
@@ -56,7 +56,7 @@ struct mtap {
 	struct mtap_sta sta[MT_WCID_STA_MAX];	/* index = wcid - 1 */
 	u8 *beacon;
 	size_t beacon_len;
-	unsigned long ticks, up, bcn_ok, bcn_err, rx_all, rx_probe;
+	unsigned long ticks, bcn_ok, bcn_err, rx_all, rx_probe;
 	int last_err;
 	int bpf;		/* our end of the feth pair, -1 without a network */
 	u_int bpf_len;
@@ -65,7 +65,10 @@ struct mtap {
 	/* receive replay counters, per wcid and TID (16: no QoS) */
 	u64 rx_pn[MT_WCID_STA_MAX + 1][17];
 	size_t tim_off;
-	/* DHCP leases: 192.168.77.10 to 192.168.77.70 */
+	/* DHCP pool and reservations, from build/ap/dhcp.conf */
+	u32 dhcp_first, dhcp_last, dhcp_lease_sec;
+	struct { u8 mac[ETH_ALEN]; u32 ip; } rsv[16];
+	int n_rsv;
 	u8 lease_mac[NET_LEASES][6];
 	bool lease_used[NET_LEASES];
 	unsigned long ps_sleeps, ps_polls, st_ok, st_fail, st_retries;
@@ -275,7 +278,7 @@ static void ps_flush(struct mtap *ap, struct mtap_sta *st, unsigned int max)
 {
 	while (st->q_len && max--) {
 		data_tx(ap, st, st->q[st->q_head].f, st->q[st->q_head].len);
-		st->q_head = (st->q_head + 1) % 32;
+		st->q_head = (st->q_head + 1) % 16;
 		st->q_len--;
 	}
 	set_tim(ap);
@@ -305,11 +308,11 @@ static void to_sta(struct mtap *ap, struct mtap_sta *st, const u8 *eth,
 		data_tx(ap, st, f, 18 + len);
 		return;
 	}
-	if (st->q_len == 32) {
+	if (st->q_len == 16) {
 		st->tx_drop++;
 		return;
 	}
-	unsigned int i = (st->q_head + st->q_len++) % 32;
+	unsigned int i = (st->q_head + st->q_len++) % 16;
 	st->q[i].len = 18 + len;
 	os_memcpy(st->q[i].f, f, 18 + len);
 	set_tim(ap);
@@ -324,6 +327,61 @@ static u16 ip_sum(const u8 *p, size_t len)
 	while (sum >> 16)
 		sum = (sum & 0xffff) + (sum >> 16);
 	return ~sum;
+}
+
+static u32 parse_ip(const char *text)
+{
+	unsigned a, b, c, d;
+
+	if (sscanf(text, "%u.%u.%u.%u", &a, &b, &c, &d) != 4 ||
+	    a > 255 || b > 255 || c > 255 || d > 255)
+		return 0;
+	return (a << 24) | (b << 16) | (c << 8) | d;
+}
+
+/* Pool, lease time and MAC reservations. Missing file: the defaults. */
+static void read_dhcp_conf(struct mtap *ap)
+{
+	char line[160];
+	FILE *f;
+
+	ap->dhcp_first = NET_LEASE;
+	ap->dhcp_last = NET_LEASE + NET_LEASES - 1;
+	ap->dhcp_lease_sec = 3600;
+	ap->n_rsv = 0;
+	f = fopen("build/ap/dhcp.conf", "r");
+	if (!f)
+		return;
+	while (fgets(line, sizeof(line), f)) {
+		char mac[32], ip[32];
+		u32 v;
+
+		line[strcspn(line, "\r\n")] = 0;
+		if (!strncmp(line, "start=", 6)) {
+			if ((v = parse_ip(line + 6)))
+				ap->dhcp_first = v;
+		} else if (!strncmp(line, "end=", 4)) {
+			if ((v = parse_ip(line + 4)))
+				ap->dhcp_last = v;
+		} else if (!strncmp(line, "lease=", 6)) {
+			ap->dhcp_lease_sec = (u32) strtoul(line + 6, NULL, 10);
+		} else if (!strncmp(line, "reserve=", 8) &&
+			   ap->n_rsv < (int) ARRAY_SIZE(ap->rsv) &&
+			   sscanf(line + 8, "%31[^=]=%31s", mac, ip) == 2) {
+			if (hwaddr_aton(mac, ap->rsv[ap->n_rsv].mac) == 0 &&
+			    (v = parse_ip(ip)) != 0) {
+				ap->rsv[ap->n_rsv].ip = v;
+				ap->n_rsv++;
+			}
+		}
+	}
+	fclose(f);
+	if (!ap->dhcp_last || ap->dhcp_last < ap->dhcp_first)
+		ap->dhcp_last = ap->dhcp_first + NET_LEASES - 1;
+	if (ap->dhcp_last - ap->dhcp_first >= NET_LEASES)
+		ap->dhcp_last = ap->dhcp_first + NET_LEASES - 1;
+	if (!ap->dhcp_lease_sec)
+		ap->dhcp_lease_sec = 3600;
 }
 
 /* The station's lease index, -1 when it has none. */
@@ -343,14 +401,27 @@ static int lease_alloc(struct mtap *ap, const u8 *mac, u32 want)
 
 	if (idx >= 0)
 		return idx;
-	if (want >= NET_LEASE && want < NET_LEASE + NET_LEASES) {
-		idx = (int) (want - NET_LEASE);
+	for (int i = 0; i < ap->n_rsv; i++) {
+		if (!ether_addr_equal(ap->rsv[i].mac, mac))
+			continue;
+		if (ap->rsv[i].ip < ap->dhcp_first || ap->rsv[i].ip > ap->dhcp_last)
+			break;
+		idx = (int) (ap->rsv[i].ip - ap->dhcp_first);
+		if (!ap->lease_used[idx])
+			goto take;
+		break;
+	}
+	if (want >= ap->dhcp_first && want <= ap->dhcp_last) {
+		idx = (int) (want - ap->dhcp_first);
+		if (idx < NET_LEASES && !ap->lease_used[idx])
+			goto take;
+	}
+	for (idx = 0; idx < NET_LEASES; idx++) {
+		if (ap->dhcp_first + (u32) idx > ap->dhcp_last)
+			break;
 		if (!ap->lease_used[idx])
 			goto take;
 	}
-	for (idx = 0; idx < NET_LEASES; idx++)
-		if (!ap->lease_used[idx])
-			goto take;
 	return -1;
 take:
 	ap->lease_used[idx] = true;
@@ -388,7 +459,7 @@ static void dhcp(struct mtap *ap, struct mtap_sta *st, const u8 *d, size_t len)
 	if (li < 0)
 		nak = true;
 	else
-		lease = NET_LEASE + (u32) li;
+		lease = ap->dhcp_first + (u32) li;
 	os_memset(e, 0, sizeof(e));
 	r[0] = 2;
 	os_memcpy(r + 1, d + 1, 7);
@@ -403,7 +474,7 @@ static void dhcp(struct mtap *ap, struct mtap_sta *st, const u8 *d, size_t len)
 		OPT32(1, 0xffffff00U);
 		OPT32(3, NET_GW);
 		OPT32(6, ap->dns);
-		OPT32(51, 3600U);
+		OPT32(51, ap->dhcp_lease_sec);
 	}
 	r[n++] = 255;
 	n = 300;
@@ -445,7 +516,7 @@ static void write_status(struct mtap *ap)
 		if (!st->used)
 			continue;
 		li = lease_index(ap, st->addr);
-		addr = li >= 0 ? NET_LEASE + (u32) li : 0;
+		addr = li >= 0 ? ap->dhcp_first + (u32) li : 0;
 		fprintf(f, "sta=" MACSTR " signal=%d mcs=%d ip=%u.%u.%u.%u ps=%d\n",
 			MAC2STR(st->addr), st->signal, st->mcs,
 			addr >> 24, (addr >> 16) & 0xff,
@@ -583,7 +654,7 @@ static void mtap_receive(int sock, void *eloop_ctx, void *sock_ctx)
 			ap->ps_sleeps++;
 		st->ps = ps;
 		if (!ps)
-			ps_flush(ap, st, 32);
+			ps_flush(ap, st, 16);
 	}
 	if ((f[0] & 0x0c) == 0x00) {
 		if (f[0] == 0xd0 && len >= 27 && f[24] == 3) {
@@ -634,8 +705,8 @@ static void mtap_receive(int sock, void *eloop_ctx, void *sock_ctx)
 	} else {
 		from_sta(ap, st, f + 16, f + hdr, len - hdr);
 	}
-	if (!(ap->up & (1UL << st->wcid))) {
-		ap->up |= 1UL << st->wcid;
+	if (!st->first_frame) {
+		st->first_frame = true;
 		printf("mtap: first encrypted data frame from " MACSTR
 		       " (type 0x%04x)\n", MAC2STR(st->addr),
 		       WPA_GET_BE16(f + hdr + 6));
@@ -757,6 +828,7 @@ static void * mtap_init(struct hostapd_data *hapd, struct wpa_init_params *param
 	uint16_t nc1 = mt_dev_eeprom_word(d, 0x36);
 	printf("mtap: eeprom nic_conf_1 %04x, WPS button %s\n", nc1,
 	       (nc1 & 0x80) ? "enabled in the EEPROM" : "disabled in the EEPROM");
+	read_dhcp_conf(ap);
 	ap->bpf = -1;
 	const char *wire = getenv("MTAP_WIRE"), *dns = getenv("MTAP_DNS");
 	struct in_addr a;
@@ -944,7 +1016,6 @@ static int mtap_sta_add(void *priv, struct hostapd_sta_add_params *params)
 	st->ps = false;
 	st->q_head = st->q_len = 0;
 	os_memset(ap->rx_pn[st->wcid], 0, sizeof(ap->rx_pn[st->wcid]));
-	ap->up &= ~(1UL << st->wcid);
 	st->phy = MT_PHY_OFDM;
 	st->nss = 1;
 	st->bw = MT_WIDTH_20;
@@ -993,7 +1064,6 @@ static int mtap_sta_remove(void *priv, const u8 *addr)
 		return 0;
 	wcid = st->wcid;
 	mt_dev_sta_remove(ap->dev, wcid);
-	ap->up &= ~(1UL << wcid);
 	os_memset(ap->rx_pn[wcid], 0, sizeof(ap->rx_pn[wcid]));
 	sta_free(st);
 	set_tim(ap);
