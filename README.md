@@ -62,10 +62,29 @@ Reports are welcome.
 ap/menu.sh        # builds and installs "Wi-Fi Repeater" in /Applications
 ```
 
-From the menu, **Copy the Mac's Wi-Fi…** makes the access point use the same
-name and password as the network the Mac is on (the subnet stays separate), and
-**Restore the default settings…** stops the access point, removes the NAT and
-IP forwarding, and erases the saved name and password.
+From the menu, **Wi-Fi repeater: same SSID as the Mac** makes the access point
+use the same name and password as the network the Mac is on (the subnet stays
+separate), **IP addressing…** sets the DHCP pool and lease time, and
+**Restore the default settings…** stops the access point, removes the NAT and IP
+forwarding, and erases the saved name and password.
+
+The access point accepts up to **127 clients** (the hardware has 128 WCID
+entries, one of which is kept for station mode). The menu lists each connected
+device with its MAC, signal, MCS and lease.
+
+### Client addressing
+
+`build/ap/dhcp.conf` (optional) drives the built-in DHCP server:
+
+```
+start=192.168.77.10     # first address of the pool
+end=192.168.77.136      # last address (at most 127 addresses)
+lease=3600              # seconds
+reserve=AA:BB:CC:DD:EE:FF=192.168.77.50
+```
+
+The network stays 192.168.77.0/24 with the gateway on 192.168.77.1, matching the
+`feth` pair that `start.sh` creates.
 
 ## Build and run
 
@@ -84,7 +103,12 @@ use only channels allowed where you are.
 
 ## Limitations
 
-- One client. No scan for neighbouring networks before using 80 MHz.
+- No scan for neighbouring networks before using 80 MHz.
+- Group traffic is copied, encrypted, to every client: with many clients, a
+  group-key multicast path would be cheaper.
+- The TIM bitmap announces a single association ID, so buffered frames for
+  sleeping clients beyond the first are delivered late.
+- Many simultaneous clients are untested on hardware.
 - `start.sh` runs a binary from your own folder as root: development only.
 - The client can reach services listening on the Mac.
 
