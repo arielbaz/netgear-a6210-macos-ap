@@ -36,7 +36,7 @@ final class DashboardModel: ObservableObject {
     @Published var clients: [Client] = []
     @Published var busy = false
     @Published var message: String?
-    @Published var mode = 0		/* 0: access point, 1: Wi-Fi card */
+    @Published var mode = UserDefaults.standard.integer(forKey: "mode")	/* 0: AP, 1: card */
     @Published var clientRunning = false
     @Published var networks: [WifiNetwork] = []
     @Published var scanning = false
@@ -61,8 +61,16 @@ final class DashboardModel: ObservableObject {
 
     init(root: String) {
         self.root = root
+        /* An empty field was saved by an earlier version and stopped the card. */
+        utunAddr = Self.ipv4(utunAddr, or: "10.0.0.2")
+        utunGw = Self.ipv4(utunGw, or: "10.0.0.1")
         reload()
         Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.reload() }
+        Timer.scheduledTimer(withTimeInterval: 12, repeats: true) { [weak self] _ in
+            guard let self, self.mode == 1, self.clientRunning, !self.scanning else { return }
+            self.scan()
+        }
+        if mode == 1 { startClient() }
     }
 
     // MARK: - shell
@@ -339,20 +347,52 @@ final class DashboardModel: ObservableObject {
         reload()
     }
 
+    /// The utun backend needs two IPv4 addresses. An empty or malformed field
+    /// made the daemon exit at once (exit 64), so no interface existed and the
+    /// scan had nothing to report.
+    static func ipv4(_ text: String, or fallback: String) -> String {
+        let parts = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            .components(separatedBy: ".")
+        guard parts.count == 4,
+              parts.allSatisfy({ part in
+                  guard let n = Int(part) else { return false }
+                  return (0...255).contains(n) && String(n) == part
+              }) else { return fallback }
+        return parts.joined(separator: ".")
+    }
+
     func startClient() {
-        UserDefaults.standard.set(utunAddr, forKey: "utunAddr")
-        UserDefaults.standard.set(utunGw, forKey: "utunGw")
+        let addr = Self.ipv4(utunAddr, or: "10.0.0.2")
+        let gw = Self.ipv4(utunGw, or: "10.0.0.1")
+        utunAddr = addr
+        utunGw = gw
+        UserDefaults.standard.set(addr, forKey: "utunAddr")
+        UserDefaults.standard.set(gw, forKey: "utunGw")
         busy = true
-        _ = admin("/usr/bin/pkill -x hostapd; sleep 1; MT76_UTUN_ADDR=\(utunAddr) MT76_UTUN_GW=\(utunGw) '\(root)/scripts/mt76-up.sh' --netif utun > /var/log/mt76-client.log 2>&1 < /dev/null &")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
-            self?.busy = false
-            self?.reload()
+        _ = admin("/usr/bin/pkill -x hostapd; sleep 1; MT76_UTUN_ADDR=\(addr) MT76_UTUN_GW=\(gw) '\(root)/scripts/mt76-up.sh' --netif utun > /var/log/mt76-client.log 2>&1 < /dev/null &")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+            guard let self else { return }
+            self.busy = false
+            self.reload()
+            if !self.clientRunning { self.showClientFailure() }
         }
+    }
+
+    /// Shows why the Wi-Fi card did not come up, instead of an empty list.
+    func showClientFailure() {
+        let log = (try? String(contentsOfFile: "/var/log/mt76-client.log", encoding: .utf8)) ?? ""
+        let tail = log.components(separatedBy: "\n").filter { !$0.isEmpty }.suffix(3)
+            .joined(separator: "\n")
+        message = tail.isEmpty ? "La carte n'a pas démarré." : "La carte n'a pas démarré :\n" + tail
     }
 
     func stopClient() {
         busy = true
-        _ = admin("/usr/bin/pkill -9 -f scripts/mt76-up.sh; /usr/bin/pkill -9 -x mt76wland; true")
+        if helped {
+            send("cardstop")
+        } else {
+            _ = admin("/usr/bin/pkill -9 -f scripts/mt76-up.sh; /usr/bin/pkill -9 -x mt76wland; true")
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
             self?.busy = false
             self?.reload()
@@ -371,24 +411,38 @@ final class DashboardModel: ObservableObject {
         scanning = true
         message = nil
         _ = cli(["scan"])
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+        pollScan(remaining: 14)
+    }
+
+    /// A full scan walks every channel: 4 s was often too short, so poll until
+    /// something shows up or the budget runs out.
+    func pollScan(remaining: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
             guard let self else { return }
-            self.scanning = false
-            let out = self.cli(["scan_results"])
-            var found: [WifiNetwork] = []
-            for line in out.components(separatedBy: "\n").dropFirst() {
-                let parts = line.components(separatedBy: "\t")
-                guard parts.count >= 5, !parts[0].isEmpty else { continue }
-                let ssid = parts[4]
-                if ssid.isEmpty { continue }
-                let flags = parts[3]
-                found.append(WifiNetwork(ssid: ssid, bssid: parts[0],
-                                         signal: Int(parts[2]) ?? 0,
-                                         secure: !flags.contains("WPA") ? false : true))
+            let found = self.parseScan(self.cli(["scan_results"]))
+            if !found.isEmpty || remaining <= 2 {
+                self.scanning = false
+                self.networks = found.sorted { $0.signal > $1.signal }
+                if found.isEmpty { self.message = "Aucun réseau vu (carte connectée à un réseau ?)." }
+            } else {
+                self.pollScan(remaining: remaining - 2)
             }
-            self.networks = found.sorted { $0.signal > $1.signal }
-            if found.isEmpty { self.message = "Aucun réseau vu (carte connectée à un réseau ?)." }
         }
+    }
+
+    func parseScan(_ out: String) -> [WifiNetwork] {
+        var found: [WifiNetwork] = []
+        for line in out.components(separatedBy: "\n").dropFirst() {
+            let parts = line.components(separatedBy: "\t")
+            guard parts.count >= 5, !parts[0].isEmpty else { continue }
+            let ssid = parts[4]
+            if ssid.isEmpty { continue }
+            let flags = parts[3]
+            found.append(WifiNetwork(ssid: ssid, bssid: parts[0],
+                                     signal: Int(parts[2]) ?? 0,
+                                     secure: flags.contains("WPA")))
+        }
+        return found
     }
 
     func promptJoin(_ network: WifiNetwork) {
@@ -479,8 +533,8 @@ struct Dashboard: View {
             }
             .pickerStyle(.segmented)
             .onChange(of: model.mode) { _, new in
-                if new == 0 && model.clientRunning { model.stopClient() }
-                if new == 1 && model.running { model.stop() }
+                UserDefaults.standard.set(new, forKey: "mode")
+                if new == 1 { model.startClient() } else { model.stopClient() }
             }
 
             if model.mode == 1 {
@@ -491,14 +545,7 @@ struct Dashboard: View {
                              : "Carte arrêtée.")
                             .foregroundStyle(model.clientRunning ? Color.secondary : Color.secondary)
                         HStack {
-                            Text("Adresse IP"); TextField("10.0.0.2", text: $model.utunAddr).frame(width: 130)
-                            Text("Passerelle"); TextField("10.0.0.1", text: $model.utunGw).frame(width: 130)
-                        }
-                        HStack {
-                            Button(model.clientRunning ? "Arrêter la carte" : "Démarrer la carte") {
-                                model.clientRunning ? model.stopClient() : model.startClient()
-                            }
-                            .disabled(model.busy || (!model.plugged && !model.clientRunning))
+                            if model.busy { ProgressView().controlSize(.small) }
                             Button("Journal") { model.openClientLog() }
                         }
                     }

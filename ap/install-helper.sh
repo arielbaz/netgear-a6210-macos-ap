@@ -16,10 +16,13 @@ user=$(stat -f %Su /dev/console)
 cd "$(dirname "$0")/.."
 umask 022
 rm -rf "$DIR"
-mkdir -p "$DIR/ap" "$DIR/build/ap" "$DIR/firmware" "$DIR/inbox"
+mkdir -p "$DIR/ap" "$DIR/build/ap" "$DIR/firmware" "$DIR/inbox" "$DIR/scripts"
 install -m 755 ap/ctl.sh "$DIR/ctl"
 install -m 755 ap/start.sh "$DIR/ap/start.sh"
 install -m 755 build/ap/hostapd build/ap/hostapd_cli "$DIR/build/ap/"
+# The card mode runs the same daemon from the root folder: no password needed.
+install -m 755 build/mt76wland build/mt76cli "$DIR/build/"
+install -m 755 scripts/mt76-up.sh "$DIR/scripts/mt76-up.sh"
 install -m 644 firmware/*.bin "$DIR/firmware/"
 # libraries outside the system are user-writable: keep private copies
 for lib in $(otool -L "$DIR/build/ap/hostapd" | awk 'NR>1 && $1 !~ /^\/(usr\/lib|System)\// {print $1}'); do

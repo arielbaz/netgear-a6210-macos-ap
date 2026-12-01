@@ -15,9 +15,10 @@ APP="$BUILD/root/Applications/Wi-Fi Repeater.app"
 PAYLOAD="$APP/Contents/Resources/payload"
 
 [ -x "$ROOT/build/ap/hostapd" ] || { echo "run ap/build.sh first" >&2; exit 1; }
+[ -x "$ROOT/build/mt76wland" ] || { echo "run make daemon first" >&2; exit 1; }
 rm -rf "$BUILD"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$PAYLOAD/ap" \
-	"$PAYLOAD/build/ap" "$PAYLOAD/firmware" "$BUILD/scripts"
+	"$PAYLOAD/build/ap" "$PAYLOAD/firmware" "$PAYLOAD/scripts" "$BUILD/scripts"
 
 mkdir -p build/ap/mainsrc && cp ap/menu.swift build/ap/mainsrc/main.swift
 swiftc -O build/ap/mainsrc/main.swift ap/dashboard.swift -o "$APP/Contents/MacOS/WiFiRepeater"
@@ -40,11 +41,15 @@ codesign -s - -f "$APP"
 
 cp ap/ctl.sh ap/start.sh ap/reset.sh ap/install-helper.sh "$PAYLOAD/ap/"
 cp build/ap/hostapd build/ap/hostapd_cli "$PAYLOAD/build/ap/"
+cp build/mt76wland build/mt76cli "$PAYLOAD/build/"
+cp scripts/mt76-up.sh "$PAYLOAD/scripts/mt76-up.sh"
 for lib in $(otool -L build/ap/hostapd | awk 'NR>1 && $1 !~ /^\/(usr\/lib|System)\// {print $1}'); do
 	cp "$lib" "$PAYLOAD/build/ap/$(basename "$lib")"
 done
 cp firmware/*.bin "$PAYLOAD/firmware/"
-chmod 755 "$PAYLOAD/ap/"*.sh "$PAYLOAD/build/ap/hostapd" "$PAYLOAD/build/ap/hostapd_cli"
+chmod 755 "$PAYLOAD/ap/"*.sh "$PAYLOAD/scripts/mt76-up.sh" \
+	"$PAYLOAD/build/ap/hostapd" "$PAYLOAD/build/ap/hostapd_cli" \
+	"$PAYLOAD/build/mt76wland" "$PAYLOAD/build/mt76cli"
 
 cat > "$BUILD/scripts/postinstall" <<'POST'
 #!/bin/bash

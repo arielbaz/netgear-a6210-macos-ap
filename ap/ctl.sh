@@ -26,4 +26,13 @@ start)
 	./ap/start.sh > /var/log/a6210-ap.log 2>&1 < /dev/null & ;;
 stop) pkill -x hostapd || true; sleep 1; pkill -9 -x hostapd || true ;;
 wps) build/ap/hostapd_cli -p "$DIR/build/ap/ctrl" -i mtap0 wps_pbc ;;
+card)
+	# Card mode, as root: the daemon and the interface, no password.
+	pkill -9 -x hostapd || true
+	pkill -9 -f scripts/mt76-up.sh || true
+	pkill -9 -x mt76wland || true
+	: "${MT76_UTUN_ADDR:=10.0.0.2}" "${MT76_UTUN_GW:=10.0.0.1}"
+	export MT76_UTUN_ADDR MT76_UTUN_GW
+	./scripts/mt76-up.sh --netif utun > /var/log/a6210-card.log 2>&1 < /dev/null & ;;
+cardstop) pkill -9 -f scripts/mt76-up.sh || true; pkill -9 -x mt76wland || true ;;
 esac

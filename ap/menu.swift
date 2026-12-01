@@ -282,7 +282,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
     @objc func stop() { if helped { _ = ask("stop") } else { admin("/usr/bin/pkill -x hostapd; sleep 1; /usr/bin/pkill -9 -x hostapd; true") } }
-    @objc func startClient() { admin("/usr/bin/pkill -x hostapd; sleep 5; '\(root)/scripts/mt76-up.sh' > /var/log/mt76-client.log 2>&1 < /dev/null &") }
+    // The utun backend exits unless both addresses are set, so pass defaults.
+    @objc func startClient() { admin("/usr/bin/pkill -x hostapd; sleep 5; MT76_UTUN_ADDR=${MT76_UTUN_ADDR:-10.0.0.2} MT76_UTUN_GW=${MT76_UTUN_GW:-10.0.0.1} '\(root)/scripts/mt76-up.sh' --netif utun > /var/log/mt76-client.log 2>&1 < /dev/null &") }
     @objc func stopClient() { admin("/usr/bin/pkill -9 -f scripts/mt76-up.sh; /usr/bin/pkill -9 -x mt76wland; true") }
     // The network picker is the menu bar app of mt76-osx.
     @objc func networks() {
