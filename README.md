@@ -107,6 +107,45 @@ reserve=AA:BB:CC:DD:EE:FF=192.168.77.50
 The network stays 192.168.77.0/24 with the gateway on 192.168.77.1, matching the
 `feth` pair that `start.sh` creates.
 
+## Other adapters
+
+The project is built in two layers, and only the lower one is tied to a
+specific adapter:
+
+```
+daemon/wlan, daemon/netif, daemon/wpa, ap/   network features: unchanged
+                 ▲
+        daemon/hw/mt_dev.h                   the contract (30 functions)
+                 ▲
+        backends/<name>.mk                   one adapter: USB, firmware, radio
+```
+
+Everything above the contract — the 802.11 stack, WPA2/CCMP, the interfaces
+(`feth`, `utun`), DHCP, NAT, the menu bar app, the scan window — is shared. A
+new key therefore means **one backend**, not a new program:
+
+```sh
+cp backends/mt7612u.mk backends/my-key.mk   # object list, libraries
+# implement daemon/hw/mt_dev.h for the new chip
+make BACKEND=my-key lib netlib daemon
+BACKEND=my-key ap/build.sh
+```
+
+What helps when writing that backend: the Linux `mt76` sources (this repository
+is built on them), the vendor's datasheet or register map, a USB capture of a
+working driver, and the vendor `.inf` file (hardware IDs, firmware names,
+GPIO/EEPROM settings). A **signed Windows driver is not usable as a binary**:
+different format (`.sys` vs `.dylib`), different kernel model and different
+signature authority. It is only useful as documentation, and its licence
+usually forbids redistribution.
+
+`make backends` lists the backends present. The next step is a **droppable
+driver**: each backend built as a `.dylib` and loaded at run time from a
+`drivers/` folder, so adding an adapter means copying one file
+(see [docs/04-pilotes-et-multi-cles.md](docs/04-pilotes-et-multi-cles.md); the
+ABI and the loadable library exist, the loader is not wired into the daemon
+yet).
+
 ## Build and run
 
 Apple silicon, Xcode, Homebrew `openssl@3`. No spaces in the path.

@@ -65,6 +65,22 @@ dossier** et pour **plusieurs clés en même temps**, voir
 [04-pilotes-et-multi-cles.md](04-pilotes-et-multi-cles.md) : c'est une ABI de
 greffon et plusieurs instances, pas encore réalisé.
 
+## L'intérêt pour les autres modèles
+
+Un seul programme, plusieurs clés : la partie 2 (interfaces, DHCP, NAT, scan,
+fenêtre) et la couche 802.11 ne changent pas d'un adaptateur à l'autre. Ajouter
+une clé, c'est écrire un backend qui respecte `mt_dev.h`, pas réécrire
+l'application. Les identifiants USB sont déjà centralisés dans le backend
+(`daemon/usb/mt_usb.m`), et `make plugin` produit le même backend en
+bibliothèque chargeable, brique de base du pilote déposable.
+
+Ce qui aide pour écrire un backend : sources Linux `mt76`, datasheet ou carte
+des registres, capture USB d'un pilote qui fonctionne, et le fichier `.inf` du
+constructeur (identifiants, firmware, réglages GPIO/EEPROM). Un pilote Windows
+**signé ne peut pas être utilisé tel quel** : format `.sys` incompatible,
+modèle noyau différent, signature sans valeur pour macOS ; il ne sert que de
+documentation, et sa licence interdit en général la redistribution.
+
 ## En résumé
 
 Changer de clé = écrire un backend `mt_dev.h` + rebâtir. Toute la partie
