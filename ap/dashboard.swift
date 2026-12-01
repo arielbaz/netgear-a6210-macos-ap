@@ -44,6 +44,7 @@ final class DashboardModel: ObservableObject {
     @Published var poolFirst = ""
     @Published var poolLast = ""
     @Published var poolLease = ""
+    @Published var maxClients = "32"
 
     let root: String
     let helper = "/Library/PrivilegedHelperTools/a6210-ap"
@@ -127,6 +128,8 @@ final class DashboardModel: ObservableObject {
         poolFirst = dhcp("start", or: "192.168.77.10")
         poolLast = dhcp("end", or: "192.168.77.136")
         poolLease = dhcp("lease", or: "3600")
+        let limit = conf("max_num_sta")
+        maxClients = limit.isEmpty ? "127" : limit
         clients = readClients()
     }
 
@@ -230,7 +233,12 @@ final class DashboardModel: ObservableObject {
             message = "Nom ou mot de passe invalide."
             return
         }
-        writeConf(["ssid": s, "wpa_passphrase": p, "hw_mode": editBand == 2 ? "g" : "a"])
+        guard let limit = Int(maxClients), (1...127).contains(limit) else {
+            message = "Limite d'appareils invalide (1 à 127)."
+            return
+        }
+        writeConf(["ssid": s, "wpa_passphrase": p, "hw_mode": editBand == 2 ? "g" : "a",
+                   "max_num_sta": String(limit)])
         message = "Réglages enregistrés : redémarre pour les appliquer."
         reload()
     }
@@ -410,7 +418,7 @@ struct Dashboard: View {
                     Text(model.plugged ? "Clé A6210 branchée" : "Clé A6210 absente")
                         .foregroundStyle(model.plugged ? Color.secondary : Color.red)
                     if model.running {
-                        Text("\(model.ssid) · \(model.band) · canal \(model.channel)")
+                        Text("\(model.ssid) · \(model.band) · canal \(model.channel) · \(model.clients.count)/\(model.maxClients) appareils")
                             .foregroundStyle(.secondary)
                     }
                 }

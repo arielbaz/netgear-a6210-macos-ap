@@ -13,12 +13,13 @@ get() { printf '%s\n' "$in" | sed -n "s/^$1=//p" | head -n 1; }
 case "$(printf '%s\n' "$in" | head -n 1)" in
 start)
 	ssid=$(get ssid); pass=$(get wpa_passphrase); cc=$(get country_code); mode=$(get hw_mode); [ "$mode" = g ] || mode=a
+	max=$(get max_num_sta); [[ $max =~ ^[0-9]+$ ]] || max=127; [ "$max" -ge 1 ] && [ "$max" -le 127 ] || max=127
 	[[ ${#ssid} -ge 1 && ${#ssid} -le 32 && ! $ssid =~ [[:cntrl:]] ]] || { echo "Nom de reseau invalide"; exit 1; }
 	[[ $pass =~ ^[[:print:]]{8,63}$ ]] || { echo "Mot de passe invalide"; exit 1; }
 	( umask 077
 	printf '%s\n' interface=mtap0 driver=mtap ctrl_interface=build/ap/ctrl "ssid=$ssid" auth_algs=1 wpa=2 \
 		wpa_key_mgmt=WPA-PSK rsn_pairwise=CCMP ieee80211w=0 "wpa_passphrase=$pass" \
-		"hw_mode=$mode" channel=36 ieee80211n=1 ieee80211ac=1 wmm_enabled=1 \
+		"hw_mode=$mode" channel=36 ieee80211n=1 ieee80211ac=1 wmm_enabled=1 max_num_sta=$max \
 		'ht_capab=[HT40+][SHORT-GI-20][SHORT-GI-40]' 'vht_capab=[SHORT-GI-80]' \
 		vht_oper_chwidth=1 vht_oper_centr_freq_seg0_idx=42 > build/ap/ap.conf
 	if [[ $cc =~ ^[A-Z]{2}$ ]]; then echo "country_code=$cc" >> build/ap/ap.conf; fi )
