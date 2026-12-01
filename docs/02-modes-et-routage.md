@@ -6,6 +6,11 @@ connexion.
 
 ## Frontière avec la partie 1
 
+La partie 1 est une bibliothèque autonome (`make lib` → `build/libmt76sta.a`,
+sans aucun symbole réseau). Cette partie-ci est `make netlib` →
+`build/libmt76net.a` : interfaces réseau, DHCP, NAT, glue wpa_supplicant. Le
+démon final lie les deux (`make daemon`).
+
 Les deux parties ne se mélangent pas ; elles se parlent par une seule interface,
 `daemon/hw/mt_dev.h` :
 

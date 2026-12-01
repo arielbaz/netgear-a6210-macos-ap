@@ -10,7 +10,7 @@ SIM="$ROOT/build/sim"
 SAN="-fsanitize=address,undefined -fno-sanitize-recover=undefined"
 
 make -C "$ROOT" -s simlib
-MT76_LIB="$SIM/libmt76sta.a" MT76_OUT="$SIM" MT76_EXTRA_CFLAGS="$SAN" \
+MT76_LIB="$SIM/libmt76sta.a" MT76_NETLIB="" MT76_OUT="$SIM" MT76_EXTRA_CFLAGS="$SAN" \
 	"$ROOT/scripts/build-wpa.sh"
 
 OPENSSL="${OPENSSL_PREFIX:-$(brew --prefix openssl@3)}"

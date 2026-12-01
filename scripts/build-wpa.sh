@@ -14,6 +14,7 @@ BUILD="$ROOT/build"
 OUT="${MT76_OUT:-$BUILD}"
 SRC="$OUT/hostap"
 LIB="${MT76_LIB:-$BUILD/libmt76sta.a}"
+NETLIB="${MT76_NETLIB:-$BUILD/libmt76net.a}"
 HOSTAP_REPO="${HOSTAP_REPO:-https://git.w1.fi/hostap.git}"
 # A hostap master snapshot with the security fixes made after the 2.11 release.
 HOSTAP_COMMIT=0ddd2aa450b1d6ca226e7d6eb18cd78a427b218d
@@ -53,7 +54,7 @@ DRV_CFLAGS += -I$(MT76_ROOT)/daemon/usb -I$(MT76_ROOT)/daemon/hw
 DRV_CFLAGS += -I$(MT76_ROOT)/daemon/wlan -I$(MT76_ROOT)/daemon/netif
 DRV_WPA_OBJS += ../src/drivers/driver_mt76.o
 NEED_SME=y
-DRV_WPA_LIBS += $(MT76_LIB) -lobjc
+DRV_WPA_LIBS += $(MT76_NETLIB) $(MT76_LIB) -lobjc
 DRV_WPA_LIBS += -framework Foundation -framework IOKit -framework IOUSBHost
 DRV_WPA_LIBS += -framework CoreFoundation
 endif
@@ -99,6 +100,7 @@ ln -sf "$OPENSSL/lib/libcrypto.a" "$BUILD/openssl-static/libcrypto.a"
 export MACOSX_DEPLOYMENT_TARGET=14.0
 export MT76_ROOT="$ROOT"
 export MT76_LIB="$LIB"
+export MT76_NETLIB="$NETLIB"
 export LDFLAGS="-L$BUILD/openssl-static"
 # The library is not one of make's dependencies, so always relink.
 rm -f "$SRC/wpa_supplicant/wpa_supplicant"

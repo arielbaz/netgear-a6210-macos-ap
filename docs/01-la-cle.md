@@ -24,7 +24,13 @@ rien du point d'accès, du NAT ni du menu.
 
 ## Construire et tester la clé seule
 
+Cette partie est une **bibliothèque autonome** : `make lib` produit
+`build/libmt76sta.a`, qui ne contient **aucun** symbole réseau (pas de `netif`,
+pas de hostapd, pas de DHCP). Elle s'utilise seule, avec `daemon/hw/mt_dev.h`
+comme seule interface.
+
 ```sh
+make lib        # partie 1 seule : build/libmt76sta.a
 make            # bibliothèques + outils
 build/mt76probe # ouvre la clé, charge le firmware, affiche ASIC/EEPROM/canaux
 ```

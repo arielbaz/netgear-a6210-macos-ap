@@ -22,8 +22,10 @@ NETIF_SRC := $(wildcard daemon/netif/*.c)
 NETIF_OBJ := $(NETIF_SRC:%.c=$(BUILD)/%.o)
 GLUE_OBJ := $(BUILD)/daemon/wpa/mt76_daemon.o
 
-# Everything of ours that gets linked into wpa_supplicant.
+# Part 1: the hardware and 802.11 layers, with no networking at all.
 LIB := $(BUILD)/libmt76sta.a
+# Part 2: the network features (interfaces, wpa_supplicant glue) on top of it.
+NETLIB := $(BUILD)/libmt76net.a
 SIM_LIB := $(BUILD)/sim/libmt76sta.a
 SIM_OBJ := $(BUILD)/sim/sim_radio.o
 
@@ -31,11 +33,12 @@ USB_LIBS := -framework Foundation -framework IOKit -framework IOUSBHost
 
 DRIVER_OBJ := $(VENDOR_OBJ) $(HW_OBJ) $(USB_OBJ)
 
-.PHONY: all probe lib daemon app simlib simtest clean
+.PHONY: all probe lib netlib daemon app simlib simtest clean
 all: probe daemon app
 lib: $(LIB)
+netlib: $(NETLIB)
 
-daemon: $(LIB)
+daemon: $(NETLIB)
 	scripts/build-wpa.sh
 
 simlib: $(SIM_LIB)
@@ -76,9 +79,15 @@ $(GLUE_OBJ): daemon/wpa/mt76_daemon.c
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS_COMMON) -Idaemon/hw -Idaemon/wpa -c $< -o $@
 
-$(LIB): $(DRIVER_OBJ) $(WLAN_OBJ) $(NETIF_OBJ) $(GLUE_OBJ)
+# The key alone: no interface, no DHCP, no hostapd.
+$(LIB): $(DRIVER_OBJ) $(WLAN_OBJ)
 	@rm -f $@
 	ar -rcs $@ $^
+
+# The network features, linked on top of the key.
+$(NETLIB): $(LIB) $(NETIF_OBJ) $(GLUE_OBJ)
+	@rm -f $@
+	ar -rcs $@ $(NETIF_OBJ) $(GLUE_OBJ)
 
 # The same daemon on a simulated radio, tested against hostapd.
 $(SIM_OBJ): tests/sim/sim_radio.c
