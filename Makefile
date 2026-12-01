@@ -36,13 +36,21 @@ USB_LIBS ?= $(BACKEND_LIBS)
 
 DRIVER_OBJ := $(BACKEND_OBJ)
 
-.PHONY: all probe lib netlib daemon app simlib simtest backends backend-lib clean
+.PHONY: all probe lib netlib daemon app simlib simtest backends backend-lib plugin clean
 all: probe daemon app
 lib: $(LIB)
 netlib: $(NETLIB)
 
 backends:
 	@ls backends/*.mk | sed 's|backends/||; s|\.mk||'
+
+# The same backend as a loadable driver, for the run-time loader (M2).
+PLUGIN := $(BUILD)/drivers/$(BACKEND).dylib
+plugin: $(PLUGIN)
+$(PLUGIN): $(BACKEND_OBJ) $(BUILD)/daemon/hw/mt_backend_mt7612u.o
+	@mkdir -p $(@D)
+	$(CC) -dynamiclib -o $@ $^ $(USB_LIBS)
+	@echo "plugin $(BACKEND): $(PLUGIN)"
 
 # The hardware layer alone, for hostapd: no 802.11 layer, no networking.
 backend-lib: $(BUILD)/libbackend.a
