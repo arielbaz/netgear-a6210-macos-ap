@@ -361,6 +361,11 @@ final class DashboardModel: ObservableObject {
         return parts.joined(separator: ".")
     }
 
+    /// The installed root service knows the "card" action from 0.2.0 onwards.
+    var helperSupportsCard: Bool {
+        ((try? String(contentsOfFile: helper + "/ctl", encoding: .utf8)) ?? "").contains("card)")
+    }
+
     func startClient() {
         let addr = Self.ipv4(utunAddr, or: "10.0.0.2")
         let gw = Self.ipv4(utunGw, or: "10.0.0.1")
@@ -369,7 +374,17 @@ final class DashboardModel: ObservableObject {
         UserDefaults.standard.set(addr, forKey: "utunAddr")
         UserDefaults.standard.set(gw, forKey: "utunGw")
         busy = true
-        _ = admin("/usr/bin/pkill -x hostapd; sleep 1; MT76_UTUN_ADDR=\(addr) MT76_UTUN_GW=\(gw) '\(root)/scripts/mt76-up.sh' --netif utun > /var/log/mt76-client.log 2>&1 < /dev/null &")
+        message = nil
+        if helped && helperSupportsCard {
+            send("stop")		/* one radio: the access point must stop */
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.send("card") }
+        } else if helped {
+            busy = false
+            message = "Le service root est trop ancien pour le mode carte. Installe le paquet A6210-AP-0.2.0.pkg (une seule fois)."
+            return
+        } else {
+            _ = admin("/usr/bin/pkill -x hostapd; sleep 1; MT76_UTUN_ADDR=\(addr) MT76_UTUN_GW=\(gw) '\(root)/scripts/mt76-up.sh' --netif utun > /var/log/mt76-client.log 2>&1 < /dev/null &")
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
             guard let self else { return }
             self.busy = false
@@ -380,7 +395,8 @@ final class DashboardModel: ObservableObject {
 
     /// Shows why the Wi-Fi card did not come up, instead of an empty list.
     func showClientFailure() {
-        let log = (try? String(contentsOfFile: "/var/log/mt76-client.log", encoding: .utf8)) ?? ""
+        let path = helped ? "/var/log/a6210-card.log" : "/var/log/mt76-client.log"
+        let log = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
         let tail = log.components(separatedBy: "\n").filter { !$0.isEmpty }.suffix(3)
             .joined(separator: "\n")
         message = tail.isEmpty ? "La carte n'a pas démarré." : "La carte n'a pas démarré :\n" + tail
@@ -489,7 +505,8 @@ final class DashboardModel: ObservableObject {
     }
 
     func openClientLog() {
-        NSWorkspace.shared.open([URL(fileURLWithPath: "/var/log/mt76-client.log")],
+        let path = helped ? "/var/log/a6210-card.log" : "/var/log/mt76-client.log"
+        NSWorkspace.shared.open([URL(fileURLWithPath: path)],
                                 withApplicationAt: URL(fileURLWithPath: "/System/Applications/Utilities/Console.app"),
                                 configuration: NSWorkspace.OpenConfiguration())
     }
