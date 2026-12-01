@@ -37,7 +37,11 @@ fonctions libres), déplacer l'implémentation MT7612U derrière cette table,
   le démon, le DHCP et le NAT sont uniques. Il faut un `mtap` par clé, donc
   plusieurs instances hostapd, chacune avec son SSID, sa bande et son
   sous-réseau (192.168.77.0/24, .78.0/24, .79.0/24).
-- **Interface réseau par clé** : `feth` ou `utun` par instance, avec son adresse.
+- **Une seule interface réseau pour tout le logiciel** : un unique `utun`
+  (« la carte du logiciel ») visible dans Réglages Réseau, quel que soit le
+  nombre de clés. Chaque clé est une **sortie interne** ; le logiciel choisit la
+  sortie et fait le NAT/le routage. C'est plus simple que d'avoir une interface
+  par clé, et c'est la décision retenue.
 - **Routage** : une table « entrée → sortie » choisie dans l'application
   (clé A → Internet, clé B → clé C, etc.), traduite en règles `pf` et en routes.
   C'est le vrai travail : la topologie change à chaque combinaison.
