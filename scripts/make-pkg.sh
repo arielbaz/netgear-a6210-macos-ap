@@ -5,6 +5,7 @@
 # macOS asks for the administrator password and, for a downloaded copy, one
 # right-click "Open" (or `xattr -d com.apple.quarantine`).
 set -euo pipefail
+export COPYFILE_DISABLE=1
 cd "$(dirname "$0")/.."
 VERSION="$(tr -d ' \n' < VERSION)"
 ROOT="$(pwd)"
@@ -54,6 +55,8 @@ mkdir -p "$CONF/build/ap" "$CONF/ap"
 cp "$PAYLOAD/ap/reset.sh" "$CONF/ap/reset.sh"
 chmod 755 "$CONF/ap/reset.sh"
 chown -R "$USER_NAME" "$CONF"
+# The menu runs it as root: keep it out of the user's reach.
+chown root:wheel "$CONF/ap/reset.sh"
 cd "$PAYLOAD"
 ./ap/install-helper.sh
 exit 0
