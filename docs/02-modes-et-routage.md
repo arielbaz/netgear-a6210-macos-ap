@@ -1,4 +1,4 @@
-# Partie 2 — Modes d'utilisation et routage
+# Partie 2 — Modes d'utilisation, routage et intégration macOS
 
 Cette partie utilise la clé (partie 1) pour en faire un **point d'accès / un
 répéteur** ou une **carte Wi-Fi cliente**, avec le routage et le partage de
@@ -73,3 +73,40 @@ Réglages Réseau (voir partie 3).
   la clé de groupe serait plus économe).
 - La bitmap TIM n'annonce qu'un identifiant d'association : la livraison en
   veille est imparfaite au-delà du premier client.
+
+## Intégration macOS : Réglages Réseau et Partage Internet
+
+C'est le second volet de cette partie : faire utiliser la clé par macOS lui-même.
+
+| Attendu | État |
+|---|---|
+| La clé apparaît dans Réglages > Réseau | **non** |
+| La clé est proposée dans Partage Internet | **non** |
+| Wi-Fi natif (menu Wi-Fi, scan) | **impossible** pour un pilote tiers |
+| Le Mac partage sa connexion via le point d'accès | **oui**, par NAT logiciel (`pf` + DHCP intégré), pas par le panneau Partage Internet |
+
+Pourquoi c'est bloqué :
+
+1. Apple ne permet pas à un pilote tiers de se présenter comme une carte
+   **Wi-Fi** (`IO80211` reste privé).
+2. Le seul chemin public, `IOUserNetworkEthernet` (NetworkingDriverKit), décrit
+   une carte **Ethernet**, pas Wi-Fi.
+3. Cette famille refuse les clients IOKit : `IOServiceOpen` renvoie
+   `0xe00002f0` (`kIOReturnNotFound`) avant même d'appeler notre code — vérifié
+   sur ce Mac, avec `allow-any-userclient-access` signé.
+4. La voie documentée par Apple est un objet « contrôle » qui crée l'instance
+   Ethernet séparément : réécriture de l'extension.
+
+L'expérience vit dans `dext/` (extension `MT76Ethernet`) et `app/` (app MT76 qui
+l'installe) ; elle n'est **pas installée**. Un plantage en boucle avait provoqué
+un panic (régions partagées épuisées) ; la cause du plantage est corrigée, mais
+le refus d'`IOServiceOpen` subsiste. Ne pas réinstaller sans accord explicite et
+sans sauvegarde Time Machine.
+
+La réécriture qui débloquerait : un `MT76Control` (IOService, accepte les
+clients) qui crée l'instance `IOUserNetworkEthernet` ; le démon parle au
+contrôle, macOS fait DHCP/NAT. Coût : plusieurs jours, résultat limité à une
+carte **Ethernet**, risque de panic encore présent.
+
+En attendant, le partage fonctionne déjà en espace utilisateur : c'est ce que
+fait `ap/start.sh` (NAT `pf` + DHCP du pilote).

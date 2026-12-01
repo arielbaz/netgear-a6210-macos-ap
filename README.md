@@ -4,11 +4,12 @@
 
 The project has three separate parts:
 
+The project has two separate parts:
+
 | Part | What it does | Docs |
 |---|---|---|
 | **1. The USB key** | firmware, radio, 802.11, transmit/receive | [docs/01-la-cle.md](docs/01-la-cle.md) |
-| **2. Modes and routing** | access point / repeater, Wi-Fi client card, DHCP, NAT | [docs/02-modes-et-routage.md](docs/02-modes-et-routage.md) |
-| **3. macOS integration** | Network settings and Internet Sharing: blocked today | [docs/03-integration-macos.md](docs/03-integration-macos.md) |
+| **2. How it is used** | access point / repeater, Wi-Fi client card, DHCP, NAT, and the macOS Network settings / Internet Sharing integration (blocked) | [docs/02-modes-et-routage.md](docs/02-modes-et-routage.md) |
 
 Turns a **Netgear A6210** USB adapter (MediaTek MT7612U, `0846:9053`) into a
 Wi-Fi access point that shares the Mac's Internet connection. User space only:
