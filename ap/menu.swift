@@ -165,7 +165,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else if !stations.isEmpty {
             for st in stations {
                 var title = st.mac + "  ·  \(st.signal) dBm  ·  MCS \(st.mcs)"
-                if let ip = st.ip { title += "  ·  " + ip }
+                if let ip = st.ip, ip != "0.0.0.0" { title += "  ·  " + ip }
                 let entry = m.addItem(withTitle: title, action: nil, keyEquivalent: "")
                 entry.image = NSImage(systemSymbolName: "desktopcomputer", accessibilityDescription: nil)
                 entry.isEnabled = false

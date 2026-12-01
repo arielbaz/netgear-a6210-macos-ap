@@ -961,7 +961,7 @@ int mt_dev_tx(mt_dev *d, const uint8_t *frame, size_t len,
 	struct mt76x02_txwi txwi = {};
 	int hdrlen = hdrlen_80211(frame, len);
 	size_t pad, body, total;
-	bool hwkey = p->hw_encrypt && p->wcid != MT_WCID_NONE &&
+	bool hwkey = p->hw_encrypt && p->wcid <= MT_WCID_STA_MAX &&
 		     d->wcid_key_idx[p->wcid] != 0xff;
 	u8 nstreams = dev->mphy.chainmask & 0xf;
 	u16 flags = 0;
@@ -977,7 +977,7 @@ int mt_dev_tx(mt_dev *d, const uint8_t *frame, size_t len,
 	 * Once the station entry holds a key, a frame that must stay in clear
 	 * (or is already encrypted) may not refer to it.
 	 */
-	txwi.wcid = (p->wcid != MT_WCID_NONE &&
+	txwi.wcid = (p->wcid <= MT_WCID_STA_MAX &&
 		     (hwkey || d->wcid_key_idx[p->wcid] == 0xff)) ?
 		    p->wcid : 0xff;
 	txwi.rate = cpu_to_le16(rate_to_hw(&p->rate));
