@@ -33,4 +33,8 @@ struct mt_backend {
 	uint32_t n_ids;
 };
 
+/* Run-time loader (daemon/hw/mt_loader.c). dir holds the .dylib files. */
+int mt_loader_open(const char *dir);
+void mt_loader_close(void);
+
 #endif
