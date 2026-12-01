@@ -72,23 +72,24 @@ void mt_dev_set_bssid(mt_dev *d, const uint8_t *bssid)
 void mt_dev_set_bss_params(mt_dev *d, bool a, bool b, bool c, uint16_t m) {}
 void mt_dev_set_edca(mt_dev *d, enum mt_ac ac, int a, int b, int c, int t) {}
 
-void mt_dev_sta_add(mt_dev *d, const uint8_t addr[6])
+int mt_dev_sta_add(mt_dev *d, int wcid, const uint8_t addr[6])
 {
 	d->sta = true;
 	memcpy(d->sta_addr, addr, 6);
+	return 0;
 }
 
-void mt_dev_sta_remove(mt_dev *d)
+void mt_dev_sta_remove(mt_dev *d, int wcid)
 {
 	d->sta = false;
 	d->pair_key = false;
 	memset(d->group_key, 0, sizeof(d->group_key));
 }
 
-void mt_dev_set_rx_ba(mt_dev *d, int tid, bool on) { d->rx_ba[tid] = on; }
+void mt_dev_set_rx_ba(mt_dev *d, int wcid, int tid, bool on) { d->rx_ba[tid] = on; }
 
 int mt_dev_set_key(mt_dev *d, bool pairwise, int idx, enum mt_cipher cipher,
-		   const uint8_t *key, size_t len, uint64_t pn)
+		   const uint8_t *key, size_t len, uint64_t pn, int wcid)
 {
 	if (pairwise) {
 		d->pair_key = true;
@@ -100,7 +101,7 @@ int mt_dev_set_key(mt_dev *d, bool pairwise, int idx, enum mt_cipher cipher,
 	return 0;
 }
 
-void mt_dev_del_key(mt_dev *d, bool pairwise, int idx)
+void mt_dev_del_key(mt_dev *d, bool pairwise, int idx, int wcid)
 {
 	if (pairwise)
 		d->pair_key = false;

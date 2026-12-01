@@ -173,17 +173,17 @@ void mt_dev_set_monitor(mt_dev *d, bool on) {}
 void mt_dev_set_bssid(mt_dev *d, const uint8_t *bssid) {}
 void mt_dev_set_bss_params(mt_dev *d, bool a, bool b, bool c, uint16_t m) {}
 void mt_dev_set_edca(mt_dev *d, enum mt_ac ac, int a, int b, int c, int t) {}
-void mt_dev_sta_add(mt_dev *d, const uint8_t addr[6]) {}
-void mt_dev_set_rx_ba(mt_dev *d, int tid, bool on) {}
+int mt_dev_sta_add(mt_dev *d, int wcid, const uint8_t addr[6]) { return 0; }
+void mt_dev_set_rx_ba(mt_dev *d, int wcid, int tid, bool on) {}
 
-void mt_dev_sta_remove(mt_dev *d)
+void mt_dev_sta_remove(mt_dev *d, int wcid)
 {
 	memset(&d->pair, 0, sizeof(d->pair));
 	memset(d->group, 0, sizeof(d->group));
 }
 
 int mt_dev_set_key(mt_dev *d, bool pairwise, int idx, enum mt_cipher cipher,
-		   const uint8_t *key, size_t len, uint64_t tx_pn)
+		   const uint8_t *key, size_t len, uint64_t tx_pn, int wcid)
 {
 	struct sim_key *k = pairwise ? &d->pair : &d->group[idx & 3];
 
@@ -199,7 +199,7 @@ int mt_dev_set_key(mt_dev *d, bool pairwise, int idx, enum mt_cipher cipher,
 	return 0;
 }
 
-void mt_dev_del_key(mt_dev *d, bool pairwise, int idx)
+void mt_dev_del_key(mt_dev *d, bool pairwise, int idx, int wcid)
 {
 	struct sim_key *k = pairwise ? &d->pair : &d->group[idx & 3];
 
@@ -238,7 +238,7 @@ int mt_dev_tx(mt_dev *d, const uint8_t *frame, size_t len,
 		struct mt_tx_status *st = &d->txs[d->txs_tail++ % SIM_TXS];
 
 		memset(st, 0, sizeof(*st));
-		st->wcid = p->station ? MT_WCID_AP : 0xff;
+		st->wcid = p->wcid;
 		st->success = true;
 		st->ack_required = !p->no_ack;
 		st->rate = p->rate;

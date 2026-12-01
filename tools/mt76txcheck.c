@@ -163,7 +163,7 @@ static void keyed_frames(int freq, int count)
 	struct mt_tx_params p = {
 		.ac = MT_AC_BE,
 		.rate = RATE(MT_PHY_OFDM, 0, 1, MT_WIDTH_20),
-		.station = true, .hw_encrypt = true, .assign_seq = true,
+		.wcid = MT_WCID_AP, .hw_encrypt = true, .assign_seq = true,
 	};
 	struct tally t;
 
@@ -177,7 +177,7 @@ static void keyed_frames(int freq, int count)
 	memcpy(f + 16, nobody, 6);
 
 	mt_dev_set_bssid(st.dev, nobody);
-	mt_dev_sta_add(st.dev, nobody);
+	mt_dev_sta_add(st.dev, MT_WCID_AP, nobody);
 	mt_dev_set_bss_params(st.dev, true, freq > 3000, false, 0);
 	mt_dev_set_edca(st.dev, MT_AC_BE, 3, 4, 10, 0);
 
@@ -186,8 +186,8 @@ static void keyed_frames(int freq, int count)
 	printf("  encrypted frame before any key:  %s\n",
 	       t.refused == 1 ? "refused (correct)" : "SENT (wrong)");
 
-	if (mt_dev_set_key(st.dev, true, 0, MT_CIPHER_CCMP, key, 16, 0) ||
-	    mt_dev_set_key(st.dev, false, 1, MT_CIPHER_CCMP, group, 16, 0)) {
+	if (mt_dev_set_key(st.dev, true, 0, MT_CIPHER_CCMP, key, 16, 0, MT_WCID_AP) ||
+	    mt_dev_set_key(st.dev, false, 1, MT_CIPHER_CCMP, group, 16, 0, MT_WCID_NONE)) {
 		printf("  installing keys failed\n");
 		return;
 	}
@@ -204,9 +204,9 @@ static void keyed_frames(int freq, int count)
 	printf("  aggregation-flagged frames:      sent %d, reports %d, acknowledged %d, retries %d\n",
 	       t.sent, t.reports, t.acked, t.retries);
 
-	mt_dev_del_key(st.dev, true, 0);
-	mt_dev_del_key(st.dev, false, 1);
-	mt_dev_sta_remove(st.dev);
+	mt_dev_del_key(st.dev, true, 0, MT_WCID_AP);
+	mt_dev_del_key(st.dev, false, 1, MT_WCID_NONE);
+	mt_dev_sta_remove(st.dev, MT_WCID_AP);
 	mt_dev_set_bssid(st.dev, NULL);
 	mt_dev_calibrate(st.dev, -50);
 	mt_dev_mac_check(st.dev);
@@ -294,7 +294,8 @@ int main(int argc, char **argv)
 	for (size_t i = 0; i < sizeof(steps) / sizeof(steps[0]); i++) {
 		const struct step *s = &steps[i];
 		struct mt_tx_params p = {
-			.ac = MT_AC_BE, .rate = s->rate, .assign_seq = true,
+			.ac = MT_AC_BE, .rate = s->rate,
+			.wcid = MT_WCID_NONE, .assign_seq = true,
 		};
 		int centre = freq, before;
 		struct tally t;
@@ -331,7 +332,7 @@ int main(int argc, char **argv)
 		struct mt_tx_params p = {
 			.ac = MT_AC_BE,
 			.rate = RATE(MT_PHY_OFDM, 0, 1, MT_WIDTH_20),
-			.assign_seq = true,
+			.wcid = MT_WCID_NONE, .assign_seq = true,
 		};
 		int before = atomic_load(&st.responses);
 		struct tally t = burst(frame, len, &p, 0xff, count);

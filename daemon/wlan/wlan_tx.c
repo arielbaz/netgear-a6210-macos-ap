@@ -80,7 +80,7 @@ int wlan_tx_mgmt(wlan *w, const uint8_t *frame, size_t len, int freq)
 	to_ap = w->state >= WLAN_AUTHENTICATED &&
 		addr_equal(frame + 4, w->bssid);
 	p.no_ack = addr_is_group(frame + 4);
-	p.station = to_ap;
+	p.wcid = to_ap ? MT_WCID_AP : MT_WCID_NONE;
 
 	robust = subtype == FC0_DEAUTH || subtype == FC0_DISASSOC ||
 		 (subtype == FC0_ACTION && len > WLAN_HDR_LEN &&
@@ -93,7 +93,7 @@ int wlan_tx_mgmt(wlan *w, const uint8_t *frame, size_t len, int freq)
 		if (!n)
 			return -EINVAL;
 		/* Already encrypted: the hardware must not touch it. */
-		p.station = false;
+		p.wcid = MT_WCID_NONE;
 		return tx_counted(w, out, n, &p);
 	}
 	return tx_counted(w, frame, len, &p);
@@ -183,7 +183,7 @@ void wlan_tx_nullfunc(wlan *w, bool power_save)
 	struct mt_tx_params p = {
 		.ac = MT_AC_VO,
 		.rate = wlan_basic_rate(w->freq),
-		.station = true,
+		.wcid = MT_WCID_AP,
 		.assign_seq = true,
 	};
 	uint8_t f[WLAN_HDR_LEN];
@@ -328,7 +328,7 @@ static int send_data(wlan *w, const uint8_t *eth, size_t len, bool eapol)
 	 * A cleartext EAPOL frame is sent without a station entry, so that a
 	 * pairwise key installed while it is still queued cannot apply to it.
 	 */
-	p.station = protect || !eapol;
+	p.wcid = (protect || !eapol) ? MT_WCID_AP : MT_WCID_NONE;
 	p.assign_seq = !w->ap.wmm;
 	if (eapol) {
 		p.rate = wlan_basic_rate(w->freq);

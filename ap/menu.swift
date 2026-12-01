@@ -162,17 +162,13 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let idle = m.addItem(withTitle: L("Répéteur arrêté", "Repeater off"), action: nil, keyEquivalent: "")
             idle.image = NSImage(systemSymbolName: "moon.zzz", accessibilityDescription: nil)
             idle.isEnabled = false
-        } else if let st = station {
-            let mac = m.addItem(withTitle: "MAC  " + st.mac, action: nil, keyEquivalent: "")
-            mac.image = NSImage(systemSymbolName: "desktopcomputer", accessibilityDescription: nil)
-            mac.isEnabled = false
-            let sig = m.addItem(withTitle: L("Signal  \(st.signal) dBm · MCS \(st.mcs)", "Signal  \(st.signal) dBm · MCS \(st.mcs)"), action: nil, keyEquivalent: "")
-            sig.image = NSImage(systemSymbolName: "wave.3.right", accessibilityDescription: nil)
-            sig.isEnabled = false
-            if let ip = st.ip {
-                let addr = m.addItem(withTitle: "IP  " + ip, action: nil, keyEquivalent: "")
-                addr.image = NSImage(systemSymbolName: "network", accessibilityDescription: nil)
-                addr.isEnabled = false
+        } else if !stations.isEmpty {
+            for st in stations {
+                var title = st.mac + "  ·  \(st.signal) dBm  ·  MCS \(st.mcs)"
+                if let ip = st.ip { title += "  ·  " + ip }
+                let entry = m.addItem(withTitle: title, action: nil, keyEquivalent: "")
+                entry.image = NSImage(systemSymbolName: "desktopcomputer", accessibilityDescription: nil)
+                entry.isEnabled = false
             }
         } else {
             let none = m.addItem(withTitle: L("Aucun appareil", "No device"), action: nil, keyEquivalent: "")
@@ -202,15 +198,14 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     struct Station {
-        var connected = false
         var mac = ""
         var signal = 0
         var mcs = 0
         var ip: String?
     }
 
-    // What the access point driver writes for its one station.
-    var station: Station? {
+    // The access point driver writes one "sta=..." line per connected device.
+    var stations: [Station] {
         // The file sits next to the hostapd that wrote it: the repo's or the helper's.
         let candidates = [root + "/build/ap/status", helper + "/build/ap/status"]
         let newest = candidates.compactMap { path -> (Date, String)? in
@@ -218,22 +213,24 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let date = (try? FileManager.default.attributesOfItem(atPath: path)[.modificationDate] as? Date) ?? Date.distantPast
             return (date, text)
         }.max { $0.0 < $1.0 }
-        guard let text = newest?.1 else { return nil }
-        var st = Station()
-        for line in text.components(separatedBy: "\n") {
-            guard let split = line.firstIndex(of: "=") else { continue }
-            let key = String(line[..<split]), value = String(line[line.index(after: split)...])
-            switch key {
-            case "connected": st.connected = value == "1"
-            case "mac": st.mac = value
-            case "signal": st.signal = Int(value) ?? 0
-            case "mcs": st.mcs = Int(value) ?? 0
-            case "ip": st.ip = value
-            default: break
+        guard let text = newest?.1 else { return [] }
+        var out: [Station] = []
+        for line in text.components(separatedBy: "\n") where line.hasPrefix("sta=") {
+            var st = Station()
+            for field in line.components(separatedBy: " ") {
+                guard let split = field.firstIndex(of: "=") else { continue }
+                let key = String(field[..<split]), value = String(field[field.index(after: split)...])
+                switch key {
+                case "sta": st.mac = value
+                case "signal": st.signal = Int(value) ?? 0
+                case "mcs": st.mcs = Int(value) ?? 0
+                case "ip": st.ip = value
+                default: break
+                }
             }
+            if !st.mac.isEmpty { out.append(st) }
         }
-        if st.connected && st.mac.isEmpty { return nil }
-        return st.connected ? st : nil
+        return out
     }
 
     func add(_ title: String, _ action: Selector, _ symbol: String) {

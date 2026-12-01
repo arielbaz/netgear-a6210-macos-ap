@@ -343,7 +343,7 @@ static void test_data_path(void)
 	t = expect_tx(FC0_QOS_DATA);
 	REQUIRE(t);
 	CHECK(!(t->frame[1] & FC1_PROTECTED) && !t->p.hw_encrypt &&
-	      !t->p.station);
+	      t->p.wcid != MT_WCID_AP);
 
 	install_keys(false);
 	CHECK(dev.pair_key && dev.group_key[1]);
@@ -356,7 +356,7 @@ static void test_data_path(void)
 	t = expect_tx(FC0_QOS_DATA);
 	REQUIRE(t);
 	CHECK((t->frame[1] & FC1_PROTECTED) && t->p.hw_encrypt &&
-	      t->p.station && !t->p.ampdu);
+	      t->p.wcid == MT_WCID_AP && !t->p.ampdu);
 
 	/* A spoofed source address cannot be bridged. */
 	memcpy(eth + 6, HOST, 6);
@@ -663,7 +663,7 @@ static void test_mfp(void)
 	t = expect_tx(FC0_ACTION);
 	REQUIRE(t);
 	CHECK((t->frame[1] & FC1_PROTECTED) && !t->p.hw_encrypt &&
-	      !t->p.station);
+	      t->p.wcid != MT_WCID_AP);
 	{
 		uint8_t copy[128];
 		uint64_t pn;

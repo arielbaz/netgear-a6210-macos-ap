@@ -208,7 +208,7 @@ void wlan_stop_rx_ba(wlan *w, int tid, bool flush)
 	if (flush)
 		reorder_move(r, (r->head + r->size) & 0x0fff);
 	reorder_stop(r);
-	mt_dev_set_rx_ba(w->dev, tid, false);
+	mt_dev_set_rx_ba(w->dev, MT_WCID_AP, tid, false);
 }
 
 static void handle_block_ack(wlan *w, const uint8_t *body, size_t len)
@@ -240,7 +240,7 @@ static void handle_block_ack(wlan *w, const uint8_t *body, size_t len)
 			wlan_stop_rx_ba(w, tid, true);
 			reorder_start(&w->reorder[tid], ssn, size,
 				      deliver_mpdu, w);
-			mt_dev_set_rx_ba(w->dev, tid, true);
+			mt_dev_set_rx_ba(w->dev, MT_WCID_AP, tid, true);
 		}
 		resp[0] = ACTION_BLOCK_ACK;
 		resp[1] = BA_ADDBA_RESP;

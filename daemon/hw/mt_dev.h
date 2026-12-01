@@ -43,7 +43,7 @@ struct mt_rate {
 struct mt_tx_params {
 	enum mt_ac ac;
 	struct mt_rate rate;
-	bool station;		/* addressed to the associated AP's entry */
+	uint8_t wcid;		/* peer entry, MT_WCID_NONE for none */
 	bool hw_encrypt;	/* hardware inserts the IV and the MIC */
 	bool no_ack;
 	bool assign_seq;	/* let hardware number the frame */
@@ -79,6 +79,10 @@ struct mt_rx_info {
 
 /* Station index of the associated access point. */
 #define MT_WCID_AP	0
+/* No station entry: group frames, or a peer that has none. */
+#define MT_WCID_NONE	0xff
+/* Access point peers: wcid 1 to MT_WCID_STA_MAX. */
+#define MT_WCID_STA_MAX	8
 
 /*
  * Receive transfers are started before the hardware is initialised and stopped
@@ -123,13 +127,13 @@ void mt_dev_set_bss_params(mt_dev *d, bool short_slot, bool short_preamble,
 			   bool cts_protection, uint16_t ht_op_mode);
 void mt_dev_set_edca(mt_dev *d, enum mt_ac ac, int aifsn, int cwmin_exp,
 		     int cwmax_exp, int txop_32us);
-void mt_dev_sta_add(mt_dev *d, const uint8_t addr[6]);
-void mt_dev_sta_remove(mt_dev *d);
-void mt_dev_set_rx_ba(mt_dev *d, int tid, bool on);
+int mt_dev_sta_add(mt_dev *d, int wcid, const uint8_t addr[6]);
+void mt_dev_sta_remove(mt_dev *d, int wcid);
+void mt_dev_set_rx_ba(mt_dev *d, int wcid, int tid, bool on);
 
 int mt_dev_set_key(mt_dev *d, bool pairwise, int key_idx, enum mt_cipher cipher,
-		   const uint8_t *key, size_t key_len, uint64_t tx_pn);
-void mt_dev_del_key(mt_dev *d, bool pairwise, int key_idx);
+		   const uint8_t *key, size_t key_len, uint64_t tx_pn, int wcid);
+void mt_dev_del_key(mt_dev *d, bool pairwise, int key_idx, int wcid);
 
 /*
  * frame is a complete 802.11 MPDU without IV, MIC or FCS. Returns 0 once the

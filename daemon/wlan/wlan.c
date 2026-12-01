@@ -259,7 +259,10 @@ void wlan_teardown(wlan *w)
 	for (int tid = 0; tid < NUM_TIDS; tid++)
 		wlan_stop_rx_ba(w, tid, false);
 	if (w->state != WLAN_IDLE && !mt_dev_gone(w->dev)) {
-		mt_dev_sta_remove(w->dev);
+		/* sta_remove keeps the shared group keys, so clear them here. */
+		for (int i = 0; i < 4; i++)
+			mt_dev_del_key(w->dev, false, i, MT_WCID_NONE);
+		mt_dev_sta_remove(w->dev, MT_WCID_AP);
 		mt_dev_set_bssid(w->dev, NULL);
 	}
 	w->state = WLAN_IDLE;
@@ -482,7 +485,7 @@ int wlan_authenticate(wlan *w, const struct wlan_auth_request *req)
 				       w->center_freq, false))
 			return -EIO;
 		mt_dev_set_bssid(w->dev, w->bssid);
-		mt_dev_sta_add(w->dev, w->bssid);
+		mt_dev_sta_add(w->dev, MT_WCID_AP, w->bssid);
 		w->signal = -60;
 		w->last_mgmt_seqctl = 0;
 	}
@@ -746,12 +749,12 @@ static int remove_key(wlan *w, bool pairwise, int idx)
 {
 	if (pairwise) {
 		if (w->ptk.alg != WLAN_KEY_NONE && idx == w->ptk_idx) {
-			mt_dev_del_key(w->dev, true, idx);
+			mt_dev_del_key(w->dev, true, idx, MT_WCID_AP);
 			wipe_key(&w->ptk);
 		}
 	} else if (idx >= 0 && idx < 4) {
 		if (w->gtk[idx].alg != WLAN_KEY_NONE) {
-			mt_dev_del_key(w->dev, false, idx);
+			mt_dev_del_key(w->dev, false, idx, MT_WCID_NONE);
 			wipe_key(&w->gtk[idx]);
 		}
 	} else if (idx == 4 || idx == 5) {
@@ -793,7 +796,7 @@ int wlan_set_key(wlan *w, enum wlan_key_alg alg, bool pairwise,
 		/* Frames already queued belong to the old key. */
 		mt_dev_tx_flush(w->dev, 50);
 		ret = mt_dev_set_key(w->dev, true, idx, MT_CIPHER_CCMP, key,
-				     key_len, 1);
+				     key_len, 1, MT_WCID_AP);
 		if (ret)
 			return ret;
 		store_key(&w->ptk, alg, key, key_len, 0);
@@ -813,7 +816,7 @@ int wlan_set_key(wlan *w, enum wlan_key_alg alg, bool pairwise,
 	ret = mt_dev_set_key(w->dev, false, idx,
 			     alg == WLAN_KEY_TKIP ? MT_CIPHER_TKIP :
 						    MT_CIPHER_CCMP,
-			     key, key_len, 1);
+			     key, key_len, 1, MT_WCID_NONE);
 	if (ret)
 		return ret;
 	store_key(&w->gtk[idx], alg, key, key_len, rx_pn);

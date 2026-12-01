@@ -49,7 +49,7 @@ struct mt_dev {
 	u8 mcu_resp[MCU_RESP_URB_SIZE];
 	struct mt76_queue tx_queues[5];
 	int avg_rssi;
-	u8 tx_hw_key_idx;	/* pairwise key slot, 0xff when none */
+	u8 wcid_key_idx[MT_WCID_STA_MAX + 1];	/* pairwise slot per wcid, 0xff for none */
 	/* Installed ciphers; they decide how a received IV is laid out. */
 	enum mt_cipher pair_cipher;
 	enum mt_cipher group_cipher[4];
@@ -256,7 +256,7 @@ static void wcid_key_write(struct mt76x02_dev *dev, u8 wcid, bool pairwise,
 }
 
 int mt_dev_set_key(mt_dev *d, bool pairwise, int key_idx, enum mt_cipher cipher,
-		   const uint8_t *key, size_t key_len, uint64_t tx_pn)
+		   const uint8_t *key, size_t key_len, uint64_t tx_pn, int wcid)
 {
 	struct mt76x02_dev *dev = &d->x;
 	u8 key_data[32] = {};
@@ -271,9 +271,13 @@ int mt_dev_set_key(mt_dev *d, bool pairwise, int key_idx, enum mt_cipher cipher,
 	memcpy(key_data, key, key_len);
 
 	if (pairwise) {
-		wcid_key_write(dev, MT_WCID_AP, true, key_idx,
+		if (wcid < 0 || wcid > MT_WCID_STA_MAX) {
+			memset_s(key_data, sizeof(key_data), 0, sizeof(key_data));
+			return -EINVAL;
+		}
+		wcid_key_write(dev, wcid, true, key_idx,
 			       hw_cipher(cipher), key_data, tx_pn);
-		d->tx_hw_key_idx = key_idx;
+		d->wcid_key_idx[wcid] = key_idx;
 		d->pair_cipher = cipher;
 	} else {
 		d->group_cipher[key_idx] = cipher;
@@ -286,7 +290,18 @@ int mt_dev_set_key(mt_dev *d, bool pairwise, int key_idx, enum mt_cipher cipher,
 	return 0;
 }
 
-void mt_dev_del_key(mt_dev *d, bool pairwise, int key_idx)
+/* True while at least one peer still has a pairwise key installed. */
+static bool any_pair_key(const mt_dev *d)
+{
+	int i;
+
+	for (i = 0; i <= MT_WCID_STA_MAX; i++)
+		if (d->wcid_key_idx[i] != 0xff)
+			return true;
+	return false;
+}
+
+void mt_dev_del_key(mt_dev *d, bool pairwise, int key_idx, int wcid)
 {
 	static const u8 zero[32] = {};
 	struct mt76x02_dev *dev = &d->x;
@@ -294,12 +309,19 @@ void mt_dev_del_key(mt_dev *d, bool pairwise, int key_idx)
 	if (key_idx < 0 || key_idx > 3)
 		return;
 	if (pairwise) {
-		if (d->tx_hw_key_idx != key_idx)
+		if (wcid < 0 || wcid > MT_WCID_STA_MAX)
 			return;
-		wcid_key_write(dev, MT_WCID_AP, true, 0, MT76X02_CIPHER_NONE,
+		if (d->wcid_key_idx[wcid] != key_idx)
+			return;
+		wcid_key_write(dev, wcid, true, 0, MT76X02_CIPHER_NONE,
 			       zero, 0);
-		d->tx_hw_key_idx = 0xff;
-		d->pair_cipher = MT_CIPHER_NONE;
+		d->wcid_key_idx[wcid] = 0xff;
+		/*
+		 * Reception decodes every peer's IV with the same cipher, so
+		 * only forget it once the last pairwise key is gone.
+		 */
+		if (!any_pair_key(d))
+			d->pair_cipher = MT_CIPHER_NONE;
 	} else {
 		d->group_cipher[key_idx] = MT_CIPHER_NONE;
 		shared_key_write(dev, STA_VIF_IDX, key_idx,
@@ -307,43 +329,45 @@ void mt_dev_del_key(mt_dev *d, bool pairwise, int key_idx)
 	}
 }
 
-void mt_dev_sta_add(mt_dev *d, const uint8_t addr[6])
+int mt_dev_sta_add(mt_dev *d, int wcid, const uint8_t addr[6])
 {
 	struct mt76x02_dev *dev = &d->x;
 	u8 mac[6];
 	u32 drop;
 
+	if (wcid < 0 || wcid > MT_WCID_STA_MAX)
+		return -EINVAL;
 	memcpy(mac, addr, 6);
-	mt76x02_mac_wcid_setup(dev, MT_WCID_AP, STA_VIF_IDX, mac);
-	drop = mt76_rr(dev, MT_WCID_DROP(MT_WCID_AP));
-	mt76_wr(dev, MT_WCID_DROP(MT_WCID_AP),
-		drop & ~MT_WCID_DROP_MASK(MT_WCID_AP));
-	d->tx_hw_key_idx = 0xff;
+	mt76x02_mac_wcid_setup(dev, wcid, STA_VIF_IDX, mac);
+	drop = mt76_rr(dev, MT_WCID_DROP(wcid));
+	mt76_wr(dev, MT_WCID_DROP(wcid), drop & ~MT_WCID_DROP_MASK(wcid));
+	d->wcid_key_idx[wcid] = 0xff;
+	return 0;
 }
 
-void mt_dev_sta_remove(mt_dev *d)
+void mt_dev_sta_remove(mt_dev *d, int wcid)
 {
 	struct mt76x02_dev *dev = &d->x;
-	int i;
 
-	mt_dev_del_key(d, true, d->tx_hw_key_idx == 0xff ? 0 : d->tx_hw_key_idx);
-	for (i = 0; i < 4; i++)
-		mt_dev_del_key(d, false, i);
-	mt76x02_mac_wcid_setup(dev, MT_WCID_AP, 0, NULL);
+	if (wcid < 0 || wcid > MT_WCID_STA_MAX)
+		return;
+	if (d->wcid_key_idx[wcid] != 0xff)
+		mt_dev_del_key(d, true, d->wcid_key_idx[wcid], wcid);
+	mt76x02_mac_wcid_setup(dev, wcid, 0, NULL);
 	/* clear the block-ack session bits */
-	mt76_wr(dev, MT_WCID_ADDR(MT_WCID_AP) + 4, 0);
+	mt76_wr(dev, MT_WCID_ADDR(wcid) + 4, 0);
 }
 
-void mt_dev_set_rx_ba(mt_dev *d, int tid, bool on)
+void mt_dev_set_rx_ba(mt_dev *d, int wcid, int tid, bool on)
 {
 	struct mt76x02_dev *dev = &d->x;
 
-	if (tid < 0 || tid > 15)
+	if (wcid < 0 || wcid > MT_WCID_STA_MAX || tid < 0 || tid > 15)
 		return;
 	if (on)
-		mt76_set(dev, MT_WCID_ADDR(MT_WCID_AP) + 4, BIT(16 + tid));
+		mt76_set(dev, MT_WCID_ADDR(wcid) + 4, BIT(16 + tid));
 	else
-		mt76_clear(dev, MT_WCID_ADDR(MT_WCID_AP) + 4, BIT(16 + tid));
+		mt76_clear(dev, MT_WCID_ADDR(wcid) + 4, BIT(16 + tid));
 }
 
 void mt_dev_set_bssid(mt_dev *d, const uint8_t *bssid)
@@ -601,7 +625,7 @@ int mt_dev_open(mt_dev **out, struct mt_usb *usb, const char *firmware_dir,
 	dev = &d->x;
 	mt_set_firmware_dir(firmware_dir);
 	init_channels(d);
-	d->tx_hw_key_idx = 0xff;
+	memset(d->wcid_key_idx, 0xff, sizeof(d->wcid_key_idx));
 
 	d->hw.wiphy = &d->wiphy;
 	d->hw.priv = dev;
@@ -937,7 +961,8 @@ int mt_dev_tx(mt_dev *d, const uint8_t *frame, size_t len,
 	struct mt76x02_txwi txwi = {};
 	int hdrlen = hdrlen_80211(frame, len);
 	size_t pad, body, total;
-	bool hwkey = p->hw_encrypt && p->station && d->tx_hw_key_idx != 0xff;
+	bool hwkey = p->hw_encrypt && p->wcid != MT_WCID_NONE &&
+		     d->wcid_key_idx[p->wcid] != 0xff;
 	u8 nstreams = dev->mphy.chainmask & 0xf;
 	u16 flags = 0;
 	u32 info;
@@ -952,8 +977,9 @@ int mt_dev_tx(mt_dev *d, const uint8_t *frame, size_t len,
 	 * Once the station entry holds a key, a frame that must stay in clear
 	 * (or is already encrypted) may not refer to it.
 	 */
-	txwi.wcid = (p->station && (hwkey || d->tx_hw_key_idx == 0xff)) ?
-		    MT_WCID_AP : 0xff;
+	txwi.wcid = (p->wcid != MT_WCID_NONE &&
+		     (hwkey || d->wcid_key_idx[p->wcid] == 0xff)) ?
+		    p->wcid : 0xff;
 	txwi.rate = cpu_to_le16(rate_to_hw(&p->rate));
 
 	if (nstreams > 1 && mt76_rev(&dev->mt76) >= MT76XX_REV_E4)
@@ -970,7 +996,7 @@ int mt_dev_tx(mt_dev *d, const uint8_t *frame, size_t len,
 		txwi.ack_ctl |= MT_TXWI_ACK_CTL_REQ;
 	if (p->assign_seq)
 		txwi.ack_ctl |= MT_TXWI_ACK_CTL_NSEQ;
-	if (p->ampdu && p->station) {
+	if (p->ampdu && p->wcid != MT_WCID_NONE) {
 		int ba_size = (8 << p->ampdu_factor) - 1;
 		u8 density = p->ampdu_density < 5 ? 5 : p->ampdu_density;
 
