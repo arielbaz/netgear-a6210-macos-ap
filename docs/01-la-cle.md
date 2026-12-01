@@ -1,0 +1,45 @@
+# Partie 1 — La clé USB : du matériel à la 802.11
+
+Cette partie ne s'occupe **que de la clé** : la faire parler, charger son
+firmware, régler la radio, émettre et recevoir des trames 802.11. Elle ne sait
+rien du point d'accès, du NAT ni du menu.
+
+## Matériel
+
+- Netgear A6210, MediaTek **MT7612U** (MediaTek MT76x2U), USB `0846:9053`.
+- Deux flux, 2,4 et 5 GHz, 802.11ac. Le firmware est dans `firmware/`
+  (`mt7662.bin`, `mt7662_rom_patch.bin`).
+
+## Où c'est
+
+| Chemin | Rôle |
+|---|---|
+| `third_party/mt76/` | code mt76 d'origine (phytique, calibration, MCU, EEPROM), non modifié |
+| `compat/` | petit adaptateur pour compiler ce code mt76 hors du noyau Linux |
+| `daemon/hw/` | `mt_bus.c` (accès registres), `mt_dev.c` (démarrage, canaux, clés, TX/RX, gain) |
+| `daemon/usb/` | transport USB (files, urb) |
+| `daemon/wlan/` | couche 802.11 en espace utilisateur : trames, cryptographie, débit, réordonnancement |
+| `daemon/wpa/` | pilote `wpa_supplicant` (mode client) branché sur la même couche |
+| `tools/` | `mt76probe`, `mt76txcheck` : outils de diagnostic direct |
+
+## Construire et tester la clé seule
+
+```sh
+make            # bibliothèques + outils
+build/mt76probe # ouvre la clé, charge le firmware, affiche ASIC/EEPROM/canaux
+```
+
+`build/mt76probe` est le test de référence de cette partie : s'il liste les
+canaux et le réseau, la clé et la couche matérielle fonctionnent.
+
+## Journal
+
+Les lignes utiles commencent par `mt76:` (outils) ou `mtap:` (pilote du point
+d'accès, voir partie 2). Le débit, le MCS et le signal par station sont dans ces
+lignes.
+
+## Limites de cette partie
+
+- Une seule interface radio à la fois (pas de scan concurrent).
+- Pas d'agrégation en réception (ADDBA entrant refusé, statut 37).
+- Pas de lecture du bouton WPS de la clé (GPIO non documenté).
