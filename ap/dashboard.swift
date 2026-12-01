@@ -415,8 +415,12 @@ final class DashboardModel: ObservableObject {
         }
     }
 
-    var clientCLI: String { root + "/build/mt76cli" }
-    var clientCtrl: String { "/var/run/mt76/ctrl" }
+    var clientCLI: String {
+        let helperPath = helper + "/build/mt76cli"
+        if helped, FileManager.default.isExecutableFile(atPath: helperPath) { return helperPath }
+        return root + "/build/mt76cli"
+    }
+    var clientCtrl: String { "/var/run/mt76" }
 
     func cli(_ args: [String]) -> String {
         run(clientCLI, ["-p", clientCtrl, "-i", "mt76"] + args)
@@ -424,9 +428,18 @@ final class DashboardModel: ObservableObject {
 
     func scan() {
         guard clientRunning else { message = "Démarre d'abord la carte."; return }
+        guard FileManager.default.isExecutableFile(atPath: clientCLI) else {
+            message = "L'outil de scan manque dans le service : réinstalle le paquet."
+            return
+        }
         scanning = true
         message = nil
-        _ = cli(["scan"])
+        let started = cli(["scan"])
+        if started.contains("Failed to connect") || started.contains("FAIL") {
+            scanning = false
+            message = "La carte ne répond pas : " + started
+            return
+        }
         pollScan(remaining: 14)
     }
 
@@ -452,7 +465,7 @@ final class DashboardModel: ObservableObject {
             let parts = line.components(separatedBy: "\t")
             guard parts.count >= 5, !parts[0].isEmpty else { continue }
             let ssid = parts[4]
-            if ssid.isEmpty { continue }
+            if ssid.isEmpty || ssid.contains("\\x00") { continue }
             let flags = parts[3]
             found.append(WifiNetwork(ssid: ssid, bssid: parts[0],
                                      signal: Int(parts[2]) ?? 0,
