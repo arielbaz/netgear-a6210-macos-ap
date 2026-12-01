@@ -8,9 +8,9 @@ OPENSSL="$(brew --prefix openssl@3)"
 mkdir -p "$OUT"
 [ -d "$SRC/.git" ] || git clone --quiet "$ROOT/build/hostap" "$SRC"
 git -C "$SRC" checkout --quiet --force "$(git -C "$ROOT/build/hostap" rev-parse HEAD)"
-rm -f "$OUT/libmt76hw.a"
-ar -rcs "$OUT/libmt76hw.a" "$ROOT"/build/third_party/mt76/*.o "$ROOT"/build/third_party/mt76/mt76x2/*.o \
-	"$ROOT"/build/daemon/hw/*.o "$ROOT"/build/daemon/usb/mt_usb.o
+# One archive, built from the selected backend (backends/<name>.mk).
+make -C "$ROOT" backend-lib BACKEND="${BACKEND:-mt7612u}"
+cp "$ROOT/build/libbackend.a" "$OUT/libmt76hw.a"
 cp "$ROOT/ap/driver_mt76ap.c" "$SRC/src/drivers/"
 cat >> "$SRC/src/drivers/drivers.mak" <<'MK'
 

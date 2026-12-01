@@ -40,6 +40,24 @@ calibration, format des descripteurs TX/RX.
 - `ap/build.sh` recompile hostapd avec `ap/driver_mt76ap.c` : changer de backend
   ne demande pas de retoucher hostapd, seulement la bibliothèque liée.
 
+## Brancher un autre backend
+
+Le backend est un fichier de build : `backends/<nom>.mk`.
+
+```sh
+cp backends/mt7612u.mk backends/ma-cle.mk
+#   BACKEND_NAME  nom affiché
+#   BACKEND_OBJ   objets qui implémentent mt_dev.h (copie, USB, firmware)
+#   BACKEND_LIBS  frameworks à lier
+make BACKEND=ma-cle lib netlib daemon
+BACKEND=ma-cle ap/build.sh      # hostapd pour cette clé
+make BACKEND=ma-cle backend-lib # la couche matérielle seule
+```
+
+Ce que le nouveau backend doit fournir : les fonctions de `mt_dev.h`. Ce qu'il
+n'a pas à toucher : `daemon/wlan/`, `daemon/netif/`, `daemon/wpa/`, `ap/`, la
+fenêtre graphique. `make backends` liste les backends présents.
+
 ## En résumé
 
 Changer de clé = écrire un backend `mt_dev.h` + rebâtir. Toute la partie

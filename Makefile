@@ -29,14 +29,27 @@ NETLIB := $(BUILD)/libmt76net.a
 SIM_LIB := $(BUILD)/sim/libmt76sta.a
 SIM_OBJ := $(BUILD)/sim/sim_radio.o
 
-USB_LIBS := -framework Foundation -framework IOKit -framework IOUSBHost
+# The hardware backend: the only part tied to one adapter.
+BACKEND ?= mt7612u
+-include backends/$(BACKEND).mk
+USB_LIBS ?= $(BACKEND_LIBS)
 
-DRIVER_OBJ := $(VENDOR_OBJ) $(HW_OBJ) $(USB_OBJ)
+DRIVER_OBJ := $(BACKEND_OBJ)
 
-.PHONY: all probe lib netlib daemon app simlib simtest clean
+.PHONY: all probe lib netlib daemon app simlib simtest backends backend-lib clean
 all: probe daemon app
 lib: $(LIB)
 netlib: $(NETLIB)
+
+backends:
+	@ls backends/*.mk | sed 's|backends/||; s|\.mk||'
+
+# The hardware layer alone, for hostapd: no 802.11 layer, no networking.
+backend-lib: $(BUILD)/libbackend.a
+$(BUILD)/libbackend.a: $(BACKEND_OBJ)
+	@rm -f $@
+	ar -rcs $@ $^
+	@echo "backend $(BACKEND): $(BACKEND_NAME)"
 
 daemon: $(NETLIB)
 	scripts/build-wpa.sh
