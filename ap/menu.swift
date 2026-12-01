@@ -230,6 +230,21 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             if !st.mac.isEmpty { out.append(st) }
         }
+        if out.isEmpty {	/* a build from before the multi-station status file */
+            var legacy = Station()
+            for line in text.components(separatedBy: "\n") {
+                guard let split = line.firstIndex(of: "=") else { continue }
+                let key = String(line[..<split]), value = String(line[line.index(after: split)...])
+                switch key {
+                case "mac": legacy.mac = value
+                case "signal": legacy.signal = Int(value) ?? 0
+                case "mcs": legacy.mcs = Int(value) ?? 0
+                case "ip": legacy.ip = value
+                default: break
+                }
+            }
+            if !legacy.mac.isEmpty { out.append(legacy) }
+        }
         return out
     }
 
