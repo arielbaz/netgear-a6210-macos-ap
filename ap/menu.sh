@@ -3,6 +3,7 @@
 # Builds and installs the menu bar app.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+AP_ROOT="${AP_ROOT:-$PWD}"
 APP="build/ap/Wi-Fi Repeater.app"
 mkdir -p "$APP/Contents/MacOS"
 swiftc -O ap/menu.swift -o "$APP/Contents/MacOS/WiFiRepeater"
@@ -17,7 +18,7 @@ cat > "$APP/Contents/Info.plist" <<PL
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSUIElement</key><true/>
 <key>CFBundleIconFile</key><string>AppIcon</string>
-<key>APRoot</key><string>$PWD</string>
+<key>APRoot</key><string>$AP_ROOT</string>
 </dict></plist>
 PL
 "$APP/Contents/MacOS/WiFiRepeater" --icon "$ICONS"

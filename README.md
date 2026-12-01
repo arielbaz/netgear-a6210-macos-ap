@@ -56,6 +56,18 @@ Tested: Netgear A6210. The hardware layer also lists other MT7612U / MT76x2U
 adapters (see `daemon/usb/mt_usb.m`); they are untested in access point mode.
 Reports are welcome.
 
+## Install in one click (macOS package)
+
+Download `A6210-AP-0.2.0.pkg` from the
+[release](https://github.com/arielbaz/netgear-a6210-macos-ap/releases), open it
+and follow the Installer. It puts **Wi-Fi Repeater** in Applications and the
+root helper in `/Library/PrivilegedHelperTools`, with the default settings in
+`/Users/Shared/A6210AP`.
+
+The package is not signed or notarized: on a downloaded copy, macOS asks once to
+open it (right-click → Open, or `xattr -d com.apple.quarantine A6210-AP-0.2.0.pkg`).
+Build it yourself with `scripts/make-pkg.sh`.
+
 ## Menu bar app
 
 ```sh

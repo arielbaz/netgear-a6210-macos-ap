@@ -78,6 +78,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationDidFinishLaunching(_ n: Notification) {
         menu.delegate = self
         item.menu = menu
+        ensureConf()
         refresh()
         Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { _ in self.refresh() }
     }
@@ -358,6 +359,27 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var keyPlugged: Bool {
         let out = run("/usr/sbin/ioreg", ["-p", "IOUSB", "-w0"])
         return out.contains("A6210") || out.contains("9053")
+    }
+
+    // The packaged app starts with no configuration: write the defaults.
+    func ensureConf() {
+        let dir = root + "/build/ap"
+        let conf = dir + "/ap.conf"
+        guard !FileManager.default.fileExists(atPath: conf) else { return }
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let alphabet = Array("abcdefghijklmnopqrstuvwxyz0123456789")
+        let password = String((0..<16).map { _ in alphabet.randomElement()! })
+        let lines = [
+            "interface=mtap0", "driver=mtap", "ctrl_interface=build/ap/ctrl",
+            "ssid=A6210-AP", "auth_algs=1", "wpa=2", "wpa_key_mgmt=WPA-PSK",
+            "rsn_pairwise=CCMP", "ieee80211w=0",
+            "wpa_passphrase=" + password,
+            "hw_mode=a", "channel=36", "ieee80211n=1", "ieee80211ac=1",
+            "wmm_enabled=1", "ht_capab=[HT40+][SHORT-GI-20][SHORT-GI-40]",
+            "vht_capab=[SHORT-GI-80]", "vht_oper_chwidth=1",
+            "vht_oper_centr_freq_seg0_idx=42",
+        ]
+        try? (lines.joined(separator: "\n") + "\n").write(toFile: conf, atomically: false, encoding: .utf8)
     }
 
     var cloneEnabled: Bool {
