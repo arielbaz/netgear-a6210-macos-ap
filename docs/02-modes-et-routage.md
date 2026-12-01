@@ -4,6 +4,32 @@ Cette partie utilise la clé (partie 1) pour en faire un **point d'accès / un
 répéteur** ou une **carte Wi-Fi cliente**, avec le routage et le partage de
 connexion.
 
+## Frontière avec la partie 1
+
+Les deux parties ne se mélangent pas ; elles se parlent par une seule interface,
+`daemon/hw/mt_dev.h` :
+
+```
+partie 1 (la clé)                    partie 2 (l'utilisation)
+─────────────────                    ────────────────────────
+mt_dev_open/start  ──────────────►   deux clients possibles :
+mt_dev_set_channel                     • ap/driver_mt76ap.c   (hostapd, point d'accès)
+mt_dev_sta_add/remove                  • daemon/wpa/driver_mt76.c (wpa_supplicant, carte cliente)
+mt_dev_set_key     ◄──────────────   qui choisissent le canal, les stations, les clés
+mt_dev_tx / mt_dev_parse_rx           et ajoutent DHCP, NAT, feth/BPF, menu
+```
+
+- La partie 1 ne connaît ni hostapd, ni `feth`, ni `pf`, ni le DHCP. Elle sait
+  seulement émettre et recevoir des trames 802.11.
+- La partie 2 ne touche jamais aux registres ni à l'USB. Elle transforme des
+  trames Ethernet en trames 802.11 (SNAP, chiffrement) et inversement.
+- Une seule des deux utilisations tourne à la fois : hostapd **ou**
+  wpa_supplicant se lie à la clé ; `ap/start.sh` et `scripts/mt76-up.sh`
+  s'arrêtent mutuellement.
+- Le point de passage des données est la même mémoire USB : `mt_dev_parse_rx`
+  remonte les trames, le pilote de la partie 2 décide quoi en faire (hostapd,
+  DHCP, relais Ethernet).
+
 ## Mode point d'accès / répéteur
 
 C'est le mode principal : la clé diffuse un réseau, les appareils s'y connectent
