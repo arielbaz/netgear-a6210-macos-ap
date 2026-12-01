@@ -29,6 +29,9 @@ static int band24(void)
 	return b && b[0] == '2';
 }
 
+/* DHCP pool: 192.168.77.10 to 192.168.77.70 */
+#define NET_LEASES	61
+
 struct mtap_sta {
 	bool used, have_ptk, ps;
 	u8 addr[ETH_ALEN];
@@ -37,9 +40,10 @@ struct mtap_sta {
 	u8 nss, bw, mcs, max_mcs, ampdu_factor, ampdu_density;
 	bool sgi, qos, ba_on;
 	u16 seq;
+	u16 aid;
 	int signal;
 	unsigned long win_ok, win_fail, win_retries, tx_ok, tx_drop, tx_wait;
-	struct { u16 len; u8 f[1536]; } q[64];
+	struct { u16 len; u8 f[1536]; } q[32];
 	unsigned q_head, q_len;
 };
 
@@ -61,9 +65,9 @@ struct mtap {
 	/* receive replay counters, per wcid and TID (16: no QoS) */
 	u64 rx_pn[MT_WCID_STA_MAX + 1][17];
 	size_t tim_off;
-	/* DHCP leases: 192.168.77.10 to 192.168.77.30 */
-	u8 lease_mac[21][6];
-	bool lease_used[21];
+	/* DHCP leases: 192.168.77.10 to 192.168.77.70 */
+	u8 lease_mac[NET_LEASES][6];
+	bool lease_used[NET_LEASES];
 	unsigned long ps_sleeps, ps_polls, st_ok, st_fail, st_retries;
 };
 
@@ -155,7 +159,6 @@ static int mtap_tx(struct mtap *ap, const u8 *frame, size_t len, bool encrypt,
 
 #define NET_GW		0xc0a84d01U	/* 192.168.77.1 */
 #define NET_LEASE	0xc0a84d0aU	/* 192.168.77.10, first of the pool */
-#define NET_LEASES	21		/* up to 192.168.77.30 */
 
 /* Sends an encrypted data frame, waiting briefly when the USB queue is full. */
 /* f is a plain (non-QoS) data frame with a 24-byte header. */
@@ -272,7 +275,7 @@ static void ps_flush(struct mtap *ap, struct mtap_sta *st, unsigned int max)
 {
 	while (st->q_len && max--) {
 		data_tx(ap, st, st->q[st->q_head].f, st->q[st->q_head].len);
-		st->q_head = (st->q_head + 1) % 64;
+		st->q_head = (st->q_head + 1) % 32;
 		st->q_len--;
 	}
 	set_tim(ap);
@@ -302,11 +305,11 @@ static void to_sta(struct mtap *ap, struct mtap_sta *st, const u8 *eth,
 		data_tx(ap, st, f, 18 + len);
 		return;
 	}
-	if (st->q_len == 64) {
+	if (st->q_len == 32) {
 		st->tx_drop++;
 		return;
 	}
-	unsigned int i = (st->q_head + st->q_len++) % 64;
+	unsigned int i = (st->q_head + st->q_len++) % 32;
 	st->q[i].len = 18 + len;
 	os_memcpy(st->q[i].f, f, 18 + len);
 	set_tim(ap);
@@ -580,7 +583,7 @@ static void mtap_receive(int sock, void *eloop_ctx, void *sock_ctx)
 			ap->ps_sleeps++;
 		st->ps = ps;
 		if (!ps)
-			ps_flush(ap, st, 64);
+			ps_flush(ap, st, 32);
 	}
 	if ((f[0] & 0x0c) == 0x00) {
 		if (f[0] == 0xd0 && len >= 27 && f[24] == 3) {
@@ -948,6 +951,7 @@ static int mtap_sta_add(void *priv, struct hostapd_sta_add_params *params)
 	st->mcs = st->max_mcs = 5;
 	st->sgi = st->ba_on = false;
 	st->qos = params->flags & WPA_STA_WMM;
+	st->aid = params->aid;
 	if (params->vht_capabilities && !band24()) {
 		u16 map = le_to_host16(params->vht_capabilities->vht_supported_mcs_set.rx_map);
 		st->phy = MT_PHY_VHT;
