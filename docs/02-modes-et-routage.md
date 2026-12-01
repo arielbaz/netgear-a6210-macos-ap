@@ -94,6 +94,11 @@ par Partage Internet.
 MT76_UTUN_ADDR=10.0.0.2 MT76_UTUN_GW=10.0.0.1 sudo -E scripts/mt76-up.sh --netif utun
 ```
 
+La fenêtre garde un **menu de scan indépendant** de celui de macOS : « Rechercher »
+lance un scan sur la clé et liste les réseaux (SSID, chiffrement, signal) ; « Connecter »
+demande le mot de passe et associe la carte via `mt76cli` (wpa_supplicant), sans
+toucher au Wi-Fi du Mac.
+
 Le backend (`daemon/netif/netif_utun.c`) fait le pont IP ↔ Ethernet : il apprend
 la MAC de la passerelle par ARP, répond aux ARP pour sa propre adresse et
 envoie un paquet IP par trame Ethernet. La fenêtre graphique fournit les deux

@@ -4,6 +4,14 @@
 import SwiftUI
 import Combine
 
+struct WifiNetwork: Identifiable {
+    let id = UUID()
+    var ssid: String
+    var bssid: String
+    var signal: Int
+    var secure: Bool
+}
+
 struct Client: Identifiable {
     let id = UUID()
     var mac: String
@@ -24,6 +32,8 @@ final class DashboardModel: ObservableObject {
     @Published var message: String?
     @Published var mode = 0		/* 0: access point, 1: Wi-Fi card */
     @Published var clientRunning = false
+    @Published var networks: [WifiNetwork] = []
+    @Published var scanning = false
     @Published var utunAddr = UserDefaults.standard.string(forKey: "utunAddr") ?? "10.0.0.2"
     @Published var utunGw = UserDefaults.standard.string(forKey: "utunGw") ?? "10.0.0.1"
 
@@ -298,6 +308,72 @@ final class DashboardModel: ObservableObject {
         }
     }
 
+    var clientCLI: String { root + "/build/mt76cli" }
+    var clientCtrl: String { "/var/run/mt76/ctrl" }
+
+    func cli(_ args: [String]) -> String {
+        run(clientCLI, ["-p", clientCtrl, "-i", "mt76"] + args)
+    }
+
+    func scan() {
+        guard clientRunning else { message = "Démarre d'abord la carte."; return }
+        scanning = true
+        message = nil
+        _ = cli(["scan"])
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+            guard let self else { return }
+            self.scanning = false
+            let out = self.cli(["scan_results"])
+            var found: [WifiNetwork] = []
+            for line in out.components(separatedBy: "\n").dropFirst() {
+                let parts = line.components(separatedBy: "\t")
+                guard parts.count >= 5, !parts[0].isEmpty else { continue }
+                let ssid = parts[4]
+                if ssid.isEmpty { continue }
+                let flags = parts[3]
+                found.append(WifiNetwork(ssid: ssid, bssid: parts[0],
+                                         signal: Int(parts[2]) ?? 0,
+                                         secure: !flags.contains("WPA") ? false : true))
+            }
+            self.networks = found.sorted { $0.signal > $1.signal }
+            if found.isEmpty { self.message = "Aucun réseau vu (carte connectée à un réseau ?)." }
+        }
+    }
+
+    func promptJoin(_ network: WifiNetwork) {
+        var password = ""
+        if network.secure {
+            let field = NSSecureTextField(string: "")
+            field.frame = NSRect(x: 0, y: 0, width: 260, height: 24)
+            let a = NSAlert()
+            a.messageText = "Mot de passe de \(network.ssid)"
+            a.informativeText = "La carte se connectera à ce réseau, pas le Wi-Fi du Mac."
+            a.accessoryView = field
+            a.addButton(withTitle: "Connecter")
+            a.addButton(withTitle: "Annuler")
+            NSApp.activate(ignoringOtherApps: true)
+            guard a.runModal() == .alertFirstButtonReturn else { return }
+            password = field.stringValue
+            guard password.count >= 8 else { message = "Mot de passe trop court."; return }
+        }
+        join(network, password: password)
+    }
+
+    func join(_ network: WifiNetwork, password: String) {
+        guard clientRunning else { return }
+        let id = cli(["add_network"]).components(separatedBy: "\n").last ?? ""
+        guard !id.isEmpty, Int(id) != nil else { message = "La carte refuse un nouveau réseau."; return }
+        _ = cli(["set_network", id, "ssid", "\"\(network.ssid)\""])
+        if password.isEmpty {
+            _ = cli(["set_network", id, "key_mgmt", "NONE"])
+        } else {
+            _ = cli(["set_network", id, "psk", "\"\(password)\""])
+        }
+        _ = cli(["enable_network", id])
+        _ = cli(["select_network", id])
+        message = "Connexion à \(network.ssid) demandée."
+    }
+
     func wps() {
         if helped {
             send("wps")
@@ -373,6 +449,32 @@ struct Dashboard: View {
                             }
                             .disabled(model.busy || (!model.plugged && !model.clientRunning))
                             Button("Journal") { model.openClientLog() }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(6)
+                }
+            }
+
+            if model.mode == 1 {
+                GroupBox("Réseaux à portée") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Button("Rechercher") { model.scan() }
+                                .disabled(!model.clientRunning || model.scanning)
+                            if model.scanning { ProgressView().controlSize(.small) }
+                            Spacer()
+                            Text("\(model.networks.count) réseau(x)").foregroundStyle(.secondary)
+                        }
+                        ForEach(model.networks) { network in
+                            HStack {
+                                Image(systemName: network.secure ? "lock.fill" : "lock.open")
+                                    .foregroundStyle(.secondary)
+                                Text(network.ssid)
+                                Spacer()
+                                Text("\(network.signal) dBm").foregroundStyle(.secondary)
+                                Button("Connecter") { model.promptJoin(network) }
+                            }
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
