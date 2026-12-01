@@ -12,6 +12,12 @@ struct WifiNetwork: Identifiable {
     var secure: Bool
 }
 
+struct Reservation: Identifiable {
+    let id = UUID()
+    var mac: String
+    var ip: String
+}
+
 struct Client: Identifiable {
     let id = UUID()
     var mac: String
@@ -45,6 +51,9 @@ final class DashboardModel: ObservableObject {
     @Published var poolLast = ""
     @Published var poolLease = ""
     @Published var maxClients = "32"
+    @Published var reservations: [Reservation] = []
+    @Published var newMac = ""
+    @Published var newIP = ""
 
     let root: String
     let helper = "/Library/PrivilegedHelperTools/a6210-ap"
@@ -128,6 +137,12 @@ final class DashboardModel: ObservableObject {
         poolFirst = dhcp("start", or: "192.168.77.10")
         poolLast = dhcp("end", or: "192.168.77.136")
         poolLease = dhcp("lease", or: "3600")
+        reservations = dhcpFile().components(separatedBy: "\n").compactMap { line in
+            guard line.hasPrefix("reserve=") else { return nil }
+            let rest = line.dropFirst("reserve=".count)
+            let parts = rest.components(separatedBy: "=")
+            return parts.count == 2 ? Reservation(mac: parts[0], ip: parts[1]) : nil
+        }
         let limit = conf("max_num_sta")
         maxClients = limit.isEmpty ? "127" : limit
         clients = readClients()
@@ -240,6 +255,34 @@ final class DashboardModel: ObservableObject {
         writeConf(["ssid": s, "wpa_passphrase": p, "hw_mode": editBand == 2 ? "g" : "a",
                    "max_num_sta": String(limit)])
         message = "Réglages enregistrés : redémarre pour les appliquer."
+        reload()
+    }
+
+    func dhcpFile() -> String {
+        (try? String(contentsOfFile: root + "/build/ap/dhcp.conf", encoding: .utf8)) ?? ""
+    }
+
+    func addReservation() {
+        let mac = newMac.uppercased().trimmingCharacters(in: .whitespaces)
+        let ip = newIP.trimmingCharacters(in: .whitespaces)
+        let octets = ip.split(separator: ".").compactMap { Int($0) }
+        guard mac.filter({ $0 == ":" }).count == 5, mac.count == 17,
+              octets.count == 4, octets[0] == 192, octets[1] == 168, octets[2] == 77,
+              octets[3] >= 2, octets[3] <= 254 else {
+            message = "MAC (AA:BB:CC:DD:EE:FF) ou adresse 192.168.77.x invalide."
+            return
+        }
+        var lines = dhcpFile().components(separatedBy: "\n").filter { !$0.isEmpty }
+        lines.append("reserve=\(mac)=\(ip)")
+        try? (lines.joined(separator: "\n") + "\n").write(toFile: root + "/build/ap/dhcp.conf", atomically: false, encoding: .utf8)
+        newMac = ""; newIP = ""
+        message = "Réservation enregistrée : redémarre pour l'appliquer."
+        reload()
+    }
+
+    func removeReservation(_ mac: String) {
+        var lines = dhcpFile().components(separatedBy: "\n").filter { !$0.isEmpty && !$0.hasPrefix("reserve=\(mac)=") }
+        try? (lines.joined(separator: "\n") + "\n").write(toFile: root + "/build/ap/dhcp.conf", atomically: false, encoding: .utf8)
         reload()
     }
 
@@ -527,6 +570,21 @@ struct Dashboard: View {
                     GridRow { Text("Première"); TextField("192.168.77.10", text: $model.poolFirst).frame(width: 160) }
                     GridRow { Text("Dernière"); TextField("192.168.77.136", text: $model.poolLast).frame(width: 160) }
                     GridRow { Text("Bail (s)"); TextField("3600", text: $model.poolLease).frame(width: 160) }
+                    GridRow {
+                        Text("Réservations")
+                        Text("\(model.reservations.count)").foregroundStyle(.secondary)
+                    }
+                    ForEach(model.reservations) { reservation in
+                        GridRow {
+                            Text(reservation.mac + "  →  " + reservation.ip)
+                            Button("Retirer") { model.removeReservation(reservation.mac) }
+                        }
+                    }
+                    GridRow {
+                        TextField("AA:BB:CC:DD:EE:FF", text: $model.newMac).frame(width: 150)
+                        TextField("192.168.77.50", text: $model.newIP).frame(width: 120)
+                        Button("Ajouter") { model.addReservation() }
+                    }
                     GridRow { Spacer(); Button("Enregistrer l'adressage") { model.savePool() } }
                 }
                 Divider().padding(.vertical, 6)
