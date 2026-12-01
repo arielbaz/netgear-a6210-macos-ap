@@ -44,6 +44,11 @@ Les lignes utiles commencent par `mt76:` (outils) ou `mtap:` (pilote du point
 d'accès, voir partie 2). Le débit, le MCS et le signal par station sont dans ces
 lignes.
 
+## Autre clé
+
+Toute cette partie est remplaçable : le contrat est `mt_dev.h` et les couches
+hautes n'en dépendent pas. Voir [03-autre-cle.md](03-autre-cle.md).
+
 ## Limites de cette partie
 
 - Une seule interface radio à la fois (pas de scan concurrent).
