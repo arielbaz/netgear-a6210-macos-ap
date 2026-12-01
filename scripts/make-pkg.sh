@@ -19,7 +19,8 @@ rm -rf "$BUILD"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$PAYLOAD/ap" \
 	"$PAYLOAD/build/ap" "$PAYLOAD/firmware" "$BUILD/scripts"
 
-swiftc -O ap/menu.swift -o "$APP/Contents/MacOS/WiFiRepeater"
+mkdir -p build/ap/mainsrc && cp ap/menu.swift build/ap/mainsrc/main.swift
+swiftc -O build/ap/mainsrc/main.swift ap/dashboard.swift -o "$APP/Contents/MacOS/WiFiRepeater"
 cat > "$APP/Contents/Info.plist" <<PL
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>

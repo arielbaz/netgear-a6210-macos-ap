@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Menu bar control for the A6210 access point.
 import Cocoa
+import SwiftUI
 
 let root = Bundle.main.object(forInfoDictionaryKey: "APRoot") as! String
 
@@ -80,6 +81,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item.menu = menu
         ensureConf()
         refresh()
+        openWindow()
         Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { _ in self.refresh() }
     }
 
@@ -142,56 +144,41 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         key.image = tinted(keyPlugged ? "cable.connector" : "cable.connector.slash", keyPlugged ? .systemGreen : .systemRed)
         key.isEnabled = false
         let on = running
-        let sta = client
-        let state = m.addItem(withTitle: on ? L("Mode : répéteur / point d'accès", "Mode: repeater / access point") : sta ? L("Mode : carte Wi-Fi", "Mode: Wi-Fi card") : L("Adaptateur inactif", "Adapter idle"), action: nil, keyEquivalent: "")
-        state.image = NSImage(systemSymbolName: on || sta ? "checkmark.circle.fill" : "moon.zzz", accessibilityDescription: nil)
+        let state = m.addItem(withTitle: on ? L("Répéteur actif", "Repeater running") : L("Répéteur arrêté", "Repeater stopped"),
+                              action: nil, keyEquivalent: "")
+        state.image = tinted(on ? "checkmark.circle.fill" : "moon.zzz", on ? .systemGreen : .secondaryLabelColor)
+        state.isEnabled = false
         m.addItem(.separator())
-        let enable = m.addItem(withTitle: L("Activer le répéteur Wi-Fi", "Turn the Wi-Fi repeater on"), action: #selector(start), keyEquivalent: "")
+        let enable = m.addItem(withTitle: L("Activer", "Turn on"), action: #selector(start), keyEquivalent: "")
         enable.target = self
         enable.image = tinted("play.circle.fill", .systemGreen)
         enable.isEnabled = !on && !starting && keyPlugged
-        let disable = m.addItem(withTitle: L("Désactiver le répéteur Wi-Fi", "Turn the Wi-Fi repeater off"), action: #selector(stop), keyEquivalent: "")
+        let disable = m.addItem(withTitle: L("Désactiver", "Turn off"), action: #selector(stop), keyEquivalent: "")
         disable.target = self
         disable.image = tinted("stop.circle.fill", .systemRed)
         disable.isEnabled = on
-        if on { add(L("WPS : appairer un appareil", "WPS: pair a device"), #selector(wps), "dot.radiowaves.left.and.right") }
+        add(L("Ouvrir la fenêtre…", "Open the window…"), #selector(openWindow), "macwindow")
         m.addItem(.separator())
-        let devices = m.addItem(withTitle: L("Appareils connectés", "Connected devices"), action: nil, keyEquivalent: "")
-        devices.image = NSImage(systemSymbolName: "person.2.wave.2", accessibilityDescription: nil)
-        devices.isEnabled = false
-        if !on {
-            let idle = m.addItem(withTitle: L("Répéteur arrêté", "Repeater off"), action: nil, keyEquivalent: "")
-            idle.image = NSImage(systemSymbolName: "moon.zzz", accessibilityDescription: nil)
-            idle.isEnabled = false
-        } else if !stations.isEmpty {
-            for st in stations {
-                var title = st.mac + "  ·  \(st.signal) dBm  ·  MCS \(st.mcs)"
-                if let ip = st.ip, ip != "0.0.0.0" { title += "  ·  " + ip }
-                let entry = m.addItem(withTitle: title, action: nil, keyEquivalent: "")
-                entry.image = NSImage(systemSymbolName: "desktopcomputer", accessibilityDescription: nil)
-                entry.isEnabled = false
-            }
-        } else {
-            let none = m.addItem(withTitle: L("Aucun appareil", "No device"), action: nil, keyEquivalent: "")
-            none.image = NSImage(systemSymbolName: "wifi.slash", accessibilityDescription: nil)
-            none.isEnabled = false
+        add(L("Quitter", "Quit"), #selector(quit), "power")
+    }
+
+    var dashboardWindow: NSWindow?
+    var dashboardModel: DashboardModel?
+
+    @objc func openWindow() {
+        let model = dashboardModel ?? DashboardModel(root: root)
+        dashboardModel = model
+        if dashboardWindow == nil {
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 620),
+                                  styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                                  backing: .buffered, defer: false)
+            window.title = "Wi-Fi Repeater"
+            window.contentView = NSHostingView(rootView: Dashboard(model: model))
+            window.center()
+            dashboardWindow = window
         }
-        add(L("Nom et mot de passe…", "Name and password…"), #selector(settings), "key")
-        add(L("Adressage IP…", "IP addressing…"), #selector(addressing), "number")
-        let same = m.addItem(withTitle: L("Répéteur Wi-Fi : même SSID que le Mac", "Wi-Fi repeater: same SSID as the Mac"), action: #selector(toggleClone), keyEquivalent: "")
-        same.target = self
-        same.state = cloneEnabled ? .on : .off
-        same.image = NSImage(systemSymbolName: "wifi.router", accessibilityDescription: nil)
-        add(L("Bande : ", "Band: ") + (band24 ? "2.4 GHz" : "5 GHz") + L(" (changer)", " (switch)"), #selector(band), "antenna.radiowaves.left.and.right")
-        m.addItem(.separator())
-        add(sta ? L("Arrêter la carte Wi-Fi", "Stop Wi-Fi card") : L("Utiliser comme 2e carte Wi-Fi", "Use as second Wi-Fi card"), sta ? #selector(stopClient) : #selector(startClient), sta ? "wifi.slash" : "wifi")
-        if sta && FileManager.default.fileExists(atPath: "/Applications/MT76.app") { add(L("Choisir un réseau…", "Choose a network…"), #selector(networks), "list.bullet") }
-        m.addItem(.separator())
-        add(french ? "English" : "Français", #selector(language), "globe")
-        add(L("Voir le journal", "View log"), #selector(log), "doc.text")
-        m.addItem(.separator())
-        add(L("Rétablir les réglages par défaut…", "Restore the default settings…"), #selector(resetDefaults), "arrow.counterclockwise")
-        add(L("Quitter ce menu", "Quit this menu"), #selector(quit), "power")
+        NSApp.activate(ignoringOtherApps: true)
+        dashboardWindow?.makeKeyAndOrderFront(nil)
     }
 
     func tinted(_ symbol: String, _ color: NSColor) -> NSImage? {

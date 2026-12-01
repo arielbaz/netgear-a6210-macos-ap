@@ -1,0 +1,378 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The dashboard window: a big switch, the settings and the connected clients.
+// The menu bar keeps only the essentials and opens this window.
+import SwiftUI
+import Combine
+
+struct Client: Identifiable {
+    let id = UUID()
+    var mac: String
+    var signal: Int
+    var mcs: Int
+    var ip: String?
+    var ps: Bool
+}
+
+final class DashboardModel: ObservableObject {
+    @Published var running = false
+    @Published var plugged = false
+    @Published var ssid = ""
+    @Published var band = "5 GHz"
+    @Published var channel = "36"
+    @Published var clients: [Client] = []
+    @Published var busy = false
+    @Published var message: String?
+
+    @Published var editSSID = ""
+    @Published var editPassword = ""
+    @Published var editBand = 5
+    @Published var sameSSID = false
+    @Published var poolFirst = ""
+    @Published var poolLast = ""
+    @Published var poolLease = ""
+
+    let root: String
+    let helper = "/Library/PrivilegedHelperTools/a6210-ap"
+    var helped: Bool { FileManager.default.isWritableFile(atPath: helper + "/inbox") }
+
+    init(root: String) {
+        self.root = root
+        reload()
+        Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.reload() }
+    }
+
+    // MARK: - shell
+
+    @discardableResult
+    func run(_ tool: String, _ args: [String] = []) -> String {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: tool)
+        p.arguments = args
+        let pipe = Pipe()
+        p.standardOutput = pipe
+        p.standardError = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return "" }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        return String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
+
+    @discardableResult
+    func admin(_ command: String) -> Bool {
+        let quoted = command.replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+        var error: NSDictionary?
+        NSAppleScript(source: "do shell script \"\(quoted)\" with administrator privileges")?
+            .executeAndReturnError(&error)
+        if let e = error {
+            message = e[NSAppleScript.errorMessage] as? String
+            return false
+        }
+        return true
+    }
+
+    // MARK: - state
+
+    var confPath: String { root + "/build/ap/ap.conf" }
+
+    func conf(_ key: String) -> String {
+        guard let text = try? String(contentsOfFile: confPath, encoding: .utf8) else { return "" }
+        for line in text.components(separatedBy: "\n") where line.hasPrefix(key + "=") {
+            return String(line.dropFirst(key.count + 1))
+        }
+        return ""
+    }
+
+    func writeConf(_ updates: [String: String]) {
+        guard var text = try? String(contentsOfFile: confPath, encoding: .utf8) else { return }
+        var lines = text.components(separatedBy: "\n")
+        for (key, value) in updates {
+            if let i = lines.firstIndex(where: { $0.hasPrefix(key + "=") }) {
+                lines[i] = key + "=" + value
+            } else {
+                lines.append(key + "=" + value)
+            }
+        }
+        text = lines.joined(separator: "\n")
+        try? text.write(toFile: confPath, atomically: false, encoding: .utf8)
+    }
+
+    func reload() {
+        running = !run("/usr/bin/pgrep", ["-x", "hostapd"]).isEmpty
+        let usb = run("/usr/sbin/ioreg", ["-p", "IOUSB", "-w0"])
+        plugged = usb.contains("A6210") || usb.contains("9053")
+        ssid = conf("ssid")
+        let is24 = conf("hw_mode") == "g"
+        band = is24 ? "2,4 GHz" : "5 GHz"
+        channel = is24 ? "6" : "36"
+        sameSSID = confExists("clone=1")
+        editSSID = ssid
+        editPassword = conf("wpa_passphrase")
+        editBand = is24 ? 2 : 5
+        poolFirst = dhcp("start", or: "192.168.77.10")
+        poolLast = dhcp("end", or: "192.168.77.136")
+        poolLease = dhcp("lease", or: "3600")
+        clients = readClients()
+    }
+
+    func confExists(_ needle: String) -> Bool {
+        ((try? String(contentsOfFile: confPath, encoding: .utf8)) ?? "").contains(needle)
+    }
+
+    func dhcp(_ key: String, or fallback: String) -> String {
+        let text = (try? String(contentsOfFile: root + "/build/ap/dhcp.conf", encoding: .utf8)) ?? ""
+        for line in text.components(separatedBy: "\n") where line.hasPrefix(key + "=") {
+            return String(line.dropFirst(key.count + 1))
+        }
+        return fallback
+    }
+
+    func readClients() -> [Client] {
+        let candidates = [root + "/build/ap/status", helper + "/build/ap/status"]
+        let newest = candidates.compactMap { path -> (Date, String)? in
+            guard let text = try? String(contentsOfFile: path, encoding: .utf8) else { return nil }
+            let date = (try? FileManager.default.attributesOfItem(atPath: path)[.modificationDate] as? Date) ?? .distantPast
+            return (date, text)
+        }.max { $0.0 < $1.0 }
+        guard let text = newest?.1 else { return [] }
+        var out: [Client] = []
+        for line in text.components(separatedBy: "\n") {
+            var mac = "", signal = 0, mcs = 0, ip: String? = nil, ps = false
+            for field in line.components(separatedBy: " ") {
+                guard let split = field.firstIndex(of: "=") else { continue }
+                let key = String(field[..<split]), value = String(field[field.index(after: split)...])
+                switch key {
+                case "sta", "mac": mac = value
+                case "signal": signal = Int(value) ?? 0
+                case "mcs": mcs = Int(value) ?? 0
+                case "ip": if value != "0.0.0.0" { ip = value }
+                case "ps": ps = value == "1"
+                default: break
+                }
+            }
+            if !mac.isEmpty { out.append(Client(mac: mac, signal: signal, mcs: mcs, ip: ip, ps: ps)) }
+        }
+        return out
+    }
+
+    // MARK: - actions
+
+    func toggle() {
+        running ? stop() : start()
+        reload()
+    }
+
+    func start() {
+        busy = true
+        message = nil
+        if confExists("clone=1") {
+            // The name follows the Mac's Wi-Fi when one is available.
+            if let current = currentSSID { writeConf(["ssid": current]) }
+        }
+        if helped {
+            send("start")
+        } else {
+            _ = admin("'\(root)/ap/start.sh' > /var/log/a6210-ap.log 2>&1 < /dev/null &")
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            self?.busy = false
+            self?.reload()
+        }
+    }
+
+    var currentSSID: String? {
+        let out = run("/usr/sbin/networksetup", ["-getairportnetwork", "en0"])
+        guard let r = out.range(of: ": ", options: .backwards) else { return nil }
+        let name = String(out[r.upperBound...]).trimmingCharacters(in: .whitespaces)
+        return name.isEmpty || name.hasPrefix("<redacted>") ? nil : name
+    }
+
+    func stop() {
+        busy = true
+        if helped { send("stop") } else { _ = admin("/usr/bin/pkill -x hostapd; sleep 1; /usr/bin/pkill -9 -x hostapd; true") }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            self?.busy = false
+            self?.reload()
+        }
+    }
+
+    func send(_ action: String) {
+        var request = action + "\n"
+        if action == "start" {
+            request += (try? String(contentsOfFile: confPath, encoding: .utf8)) ?? ""
+        }
+        do {
+            try request.write(toFile: helper + "/inbox/req", atomically: true, encoding: .utf8)
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    func saveSettings() {
+        let s = editSSID, p = editPassword
+        guard (1...32).contains(s.utf8.count), (8...63).contains(p.utf8.count),
+              !(s + p).contains(where: { $0.isNewline }) else {
+            message = "Nom ou mot de passe invalide."
+            return
+        }
+        writeConf(["ssid": s, "wpa_passphrase": p, "hw_mode": editBand == 2 ? "g" : "a"])
+        message = "Réglages enregistrés : redémarre pour les appliquer."
+        reload()
+    }
+
+    func savePool() {
+        let parts = { (text: String) -> [Int]? in
+            let values = text.split(separator: ".").compactMap { Int($0) }
+            return values.count == 4 && values.allSatisfy { (0...255).contains($0) } ? values : nil
+        }
+        guard let first = parts(poolFirst), let last = parts(poolLast),
+              first[0] == 192, first[1] == 168, first[2] == 77,
+              last[0] == 192, last[1] == 168, last[2] == 77,
+              first[3] >= 2, last[3] <= 254, first[3] <= last[3], last[3] - first[3] < 127,
+              let lease = Int(poolLease), lease >= 60 else {
+            message = "Plage invalide (192.168.77.2 à .254, 127 adresses au plus)."
+            return
+        }
+        var lines = ((try? String(contentsOfFile: root + "/build/ap/dhcp.conf", encoding: .utf8)) ?? "")
+            .components(separatedBy: "\n")
+            .filter { !$0.hasPrefix("start=") && !$0.hasPrefix("end=") && !$0.hasPrefix("lease=") }
+        lines.removeAll { $0.isEmpty }
+        lines += ["start=" + poolFirst, "end=" + poolLast, "lease=\(lease)"]
+        try? (lines.joined(separator: "\n") + "\n").write(toFile: root + "/build/ap/dhcp.conf", atomically: false, encoding: .utf8)
+        message = "Adressage enregistré : redémarre pour l'appliquer."
+    }
+
+    func setSameSSID(_ on: Bool) {
+        sameSSID = on
+        if on {
+            writeConf(["clone": "1"])
+            if let current = currentSSID {
+                writeConf(["ssid": current])
+                editSSID = current
+                message = "Le répéteur prendra le nom du Wi-Fi du Mac au démarrage."
+            } else {
+                message = "macOS cache le nom : saisis-le dans « Nom », puis redémarre."
+            }
+        } else {
+            if var text = try? String(contentsOfFile: confPath, encoding: .utf8) {
+                text = text.components(separatedBy: "\n").filter { $0 != "clone=1" }.joined(separator: "\n")
+                try? text.write(toFile: confPath, atomically: false, encoding: .utf8)
+            }
+            message = "Le répéteur garde son propre nom."
+        }
+        reload()
+    }
+
+    func resetDefaults() {
+        busy = true
+        if helped { send("stop") }
+        _ = admin("'\(root)/ap/reset.sh' > /var/log/a6210-ap.log 2>&1")
+        sameSSID = false
+        message = "Réglages d'origine rétablis."
+        busy = false
+        reload()
+    }
+
+    func wps() {
+        if helped {
+            send("wps")
+        } else {
+            _ = admin("'\(root)/build/ap/hostapd_cli' -p '\(root)/build/ap/ctrl' -i mtap0 wps_pbc")
+        }
+        message = "WPS pendant 2 minutes : lance l'appairage sur l'appareil."
+    }
+
+    func openLog() {
+        NSWorkspace.shared.open([URL(fileURLWithPath: (helped ? helper : root) + "/build/ap/ap.log")],
+                                withApplicationAt: URL(fileURLWithPath: "/System/Applications/Utilities/Console.app"),
+                                configuration: NSWorkspace.OpenConfiguration())
+    }
+}
+
+struct Dashboard: View {
+    @ObservedObject var model: DashboardModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Image(systemName: model.running ? "wifi.router.fill" : "wifi.router")
+                    .font(.system(size: 34))
+                    .foregroundStyle(model.running ? Color.green : Color.secondary)
+                VStack(alignment: .leading) {
+                    Text("Répéteur Wi-Fi").font(.title2.bold())
+                    Text(model.plugged ? "Clé A6210 branchée" : "Clé A6210 absente")
+                        .foregroundStyle(model.plugged ? Color.secondary : Color.red)
+                    if model.running {
+                        Text("\(model.ssid) · \(model.band) · canal \(model.channel)")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+                Toggle(model.running ? "Actif" : "Arrêté", isOn: Binding(
+                    get: { model.running },
+                    set: { _ in model.toggle() }))
+                    .toggleStyle(.switch)
+                    .disabled(model.busy || (!model.plugged && !model.running))
+            }
+
+            GroupBox("Appareils connectés (\(model.clients.count))") {
+                if model.clients.isEmpty {
+                    Text(model.running ? "Aucun appareil" : "Répéteur arrêté")
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(6)
+                } else {
+                    Table(model.clients) {
+                        TableColumn("MAC", value: \.mac)
+                        TableColumn("Signal") { Text("\($0.signal) dBm") }
+                        TableColumn("MCS") { Text("\($0.mcs)") }
+                        TableColumn("IP") { Text($0.ip ?? "—") }
+                        TableColumn("Veille") { Text($0.ps ? "oui" : "non") }
+                    }
+                    .frame(minHeight: 120)
+                }
+            }
+
+            DisclosureGroup("Réglages") {
+                Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
+                    GridRow { Text("Nom"); TextField("Réseau", text: $model.editSSID).frame(width: 200) }
+                    GridRow { Text("Mot de passe"); TextField("8 à 63 caractères", text: $model.editPassword).frame(width: 200) }
+                    GridRow {
+                        Text("Bande")
+                        Picker("", selection: $model.editBand) {
+                            Text("2,4 GHz").tag(2)
+                            Text("5 GHz").tag(5)
+                        }.pickerStyle(.segmented).frame(width: 200)
+                    }
+                    GridRow { Spacer(); Button("Enregistrer") { model.saveSettings() } }
+                }
+                Divider().padding(.vertical, 6)
+                Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
+                    GridRow { Text("Adresse IP des clients"); Text("") }
+                    GridRow { Text("Première"); TextField("192.168.77.10", text: $model.poolFirst).frame(width: 160) }
+                    GridRow { Text("Dernière"); TextField("192.168.77.136", text: $model.poolLast).frame(width: 160) }
+                    GridRow { Text("Bail (s)"); TextField("3600", text: $model.poolLease).frame(width: 160) }
+                    GridRow { Spacer(); Button("Enregistrer l'adressage") { model.savePool() } }
+                }
+                Divider().padding(.vertical, 6)
+                Toggle("Utiliser le même SSID que le Mac", isOn: Binding(
+                    get: { model.sameSSID }, set: { model.setSameSSID($0) }))
+                Button("Rétablir les réglages par défaut") { model.resetDefaults() }
+                    .foregroundStyle(.red)
+            }
+
+            if let message = model.message {
+                Text(message).font(.callout).foregroundStyle(.secondary)
+            }
+
+            HStack {
+                Button("WPS…") { model.wps() }.disabled(!model.running)
+                Button("Journal") { model.openLog() }
+                Spacer()
+                if model.busy { ProgressView().controlSize(.small) }
+            }
+        }
+        .padding(18)
+        .frame(minWidth: 560, minHeight: 520)
+    }
+}
