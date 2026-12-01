@@ -1,0 +1,58 @@
+# Pilotes déposables et plusieurs clés
+
+Deux objectifs distincts, et ce qu'il faut construire pour y arriver.
+
+## 1. Un pilote = un fichier déposé dans un dossier
+
+Aujourd'hui un backend se choisit à la compilation (`make BACKEND=...`). Pour un
+pilote **déposable**, il faut une ABI de greffon :
+
+```
+A6210AP/
+  drivers/
+    mt7612u.dylib      ← clé MediaTek (fourni)
+    une-autre.dylib    ← copié par l'utilisateur
+```
+
+- Chaque greffon exporte un symbole unique, par exemple
+  `const struct mt_driver *mt_driver_entry(void);`
+- Cette structure contient : un nom, une **table de correspondance**
+  (VID/PID USB, ou vendor/device PCI) et la table des fonctions de
+  `mt_dev.h` (open, start, channel, sta, key, tx, rx, calibrate).
+- Le démon parcourt `drivers/`, `dlopen()` chaque fichier, vérifie une version
+  d'ABI, lit la table de correspondance, et ouvre la clé avec le greffon qui
+  reconnaît son identifiant.
+- L'application propose « Importer un pilote… » : elle copie le `.dylib` dans
+  `drivers/` (dossier de l'utilisateur) et le démon le charge au démarrage.
+- Sécurité : greffons signés (ou au moins ad-hoc + empreinte affichée), jamais
+  chargés en root sans confirmation explicite.
+
+Travail : transformer `mt_dev.h` en **table de fonctions** (aujourd'hui des
+fonctions libres), déplacer l'implémentation MT7612U derrière cette table,
+écrire le chargeur `dlopen`, la vérification de version et l'import dans l'app.
+
+## 2. Plusieurs clés, et du routage dans tous les sens
+
+- **Un périphérique par clé** : `mt_dev` est déjà une instance (pointeur), mais
+  le démon, le DHCP et le NAT sont uniques. Il faut un `mtap` par clé, donc
+  plusieurs instances hostapd, chacune avec son SSID, sa bande et son
+  sous-réseau (192.168.77.0/24, .78.0/24, .79.0/24).
+- **Interface réseau par clé** : `feth` ou `utun` par instance, avec son adresse.
+- **Routage** : une table « entrée → sortie » choisie dans l'application
+  (clé A → Internet, clé B → clé C, etc.), traduite en règles `pf` et en routes.
+  C'est le vrai travail : la topologie change à chaque combinaison.
+- **Interface graphique** : un onglet par clé, une page « Routage » avec les
+  flèches entrée/sortie, et l'état par clé.
+
+## Ordre de mise en œuvre proposé
+
+| Étape | Contenu | Effort |
+|---|---|---|
+| M1 | `mt_dev.h` en table de fonctions + backend MT7612U derrière | 1-2 j |
+| M2 | chargeur `dlopen` + dossier `drivers/` + import dans l'app | 1 j |
+| M3 | plusieurs instances (clé par clé), sous-réseaux séparés | 2-3 j |
+| M4 | table de routage/NAT dans l'application | 2-3 j |
+
+Tant que M1-M2 ne sont pas faits, l'ajout d'une clé reste une recompilation
+(`make BACKEND=...`), ce qui marche déjà et est documenté dans
+[03-autre-cle.md](03-autre-cle.md).

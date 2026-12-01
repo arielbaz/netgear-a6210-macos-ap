@@ -58,6 +58,13 @@ Ce que le nouveau backend doit fournir : les fonctions de `mt_dev.h`. Ce qu'il
 n'a pas à toucher : `daemon/wlan/`, `daemon/netif/`, `daemon/wpa/`, `ap/`, la
 fenêtre graphique. `make backends` liste les backends présents.
 
+## Pilote déposable et plusieurs clés
+
+Le choix ci-dessus se fait à la compilation. Pour un pilote **déposé dans un
+dossier** et pour **plusieurs clés en même temps**, voir
+[04-pilotes-et-multi-cles.md](04-pilotes-et-multi-cles.md) : c'est une ABI de
+greffon et plusieurs instances, pas encore réalisé.
+
 ## En résumé
 
 Changer de clé = écrire un backend `mt_dev.h` + rebâtir. Toute la partie
