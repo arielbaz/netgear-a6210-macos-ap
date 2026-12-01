@@ -36,7 +36,8 @@ final class DashboardModel: ObservableObject {
     @Published var clients: [Client] = []
     @Published var busy = false
     @Published var message: String?
-    @Published var mode = UserDefaults.standard.integer(forKey: "mode")	/* 0: AP, 1: card */
+    @Published var mode = (UserDefaults.standard.object(forKey: "mode") == nil)
+        ? 1 : UserDefaults.standard.integer(forKey: "mode")	/* 0: AP, 1: card */
     @Published var clientRunning = false
     @Published var networks: [WifiNetwork] = []
     @Published var scanning = false
@@ -541,25 +542,31 @@ struct Dashboard: View {
                     .font(.system(size: 34))
                     .foregroundStyle(model.running ? Color.green : Color.secondary)
                 VStack(alignment: .leading) {
-                    Text("Répéteur Wi-Fi").font(.title2.bold())
+                    Text(model.mode == 1 ? "Carte Wi-Fi" : "Répéteur Wi-Fi").font(.title2.bold())
                     Text(model.plugged ? "Clé A6210 branchée" : "Clé A6210 absente")
                         .foregroundStyle(model.plugged ? Color.secondary : Color.red)
-                    if model.running {
+                    if model.mode == 1 && model.clientRunning {
+                        Text("Interface utun active · \(model.networks.count) réseau(x) vus")
+                            .foregroundStyle(.secondary)
+                    } else if model.mode == 0 && model.running {
                         Text("\(model.ssid) · \(model.band) · canal \(model.channel) · \(model.clients.count)/\(model.maxClients) appareils")
                             .foregroundStyle(.secondary)
                     }
                 }
                 Spacer()
-                Toggle(model.running ? "Actif" : "Arrêté", isOn: Binding(
-                    get: { model.running },
-                    set: { _ in model.toggle() }))
+                Toggle("", isOn: Binding(
+                    get: { model.mode == 1 ? model.clientRunning : model.running },
+                    set: { on in
+                        if model.mode == 1 { on ? model.startClient() : model.stopClient() }
+                        else { on ? model.start() : model.stop() }
+                    }))
                     .toggleStyle(.switch)
-                    .disabled(model.busy || (!model.plugged && !model.running))
+                    .disabled(model.busy || (!model.plugged && !(model.mode == 1 ? model.clientRunning : model.running)))
             }
 
             Picker("", selection: $model.mode) {
-                Text("Répéteur Wi-Fi").tag(0)
                 Text("Carte Wi-Fi").tag(1)
+                Text("Répéteur Wi-Fi").tag(0)
             }
             .pickerStyle(.segmented)
             .onChange(of: model.mode) { _, new in

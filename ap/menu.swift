@@ -149,11 +149,11 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         state.image = tinted(on ? "checkmark.circle.fill" : "moon.zzz", on ? .systemGreen : .secondaryLabelColor)
         state.isEnabled = false
         m.addItem(.separator())
-        let enable = m.addItem(withTitle: L("Activer", "Turn on"), action: #selector(start), keyEquivalent: "")
+        let enable = m.addItem(withTitle: L("Démarrer le répéteur", "Start the repeater"), action: #selector(start), keyEquivalent: "")
         enable.target = self
         enable.image = tinted("play.circle.fill", .systemGreen)
         enable.isEnabled = !on && !starting && keyPlugged
-        let disable = m.addItem(withTitle: L("Désactiver", "Turn off"), action: #selector(stop), keyEquivalent: "")
+        let disable = m.addItem(withTitle: L("Arrêter le répéteur", "Stop the repeater"), action: #selector(stop), keyEquivalent: "")
         disable.target = self
         disable.image = tinted("stop.circle.fill", .systemRed)
         disable.isEnabled = on
