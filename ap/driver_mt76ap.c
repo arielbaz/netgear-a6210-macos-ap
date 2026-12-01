@@ -721,6 +721,12 @@ static void mtap_beacon(void *eloop_ctx, void *timeout_ctx)
 	struct mt_tx_status st;
 	struct os_reltime t;
 
+	/* Unplugged or reset: stop hostapd instead of leaving it deaf. */
+	if (mt_dev_gone(ap->dev)) {
+		printf("mtap: the adapter was removed, stopping\n");
+		eloop_terminate();
+		return;
+	}
 	if (ap->beacon) {
 		os_get_reltime(&t);
 		u64 tsf = (u64) t.sec * 1000000 + t.usec;
