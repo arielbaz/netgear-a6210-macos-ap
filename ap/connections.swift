@@ -78,6 +78,35 @@ struct Key: Identifiable, Equatable {
     }
 }
 
+/// The order of macOS's network services: the first one that works carries the
+/// Mac's Internet, so the others stay as a fallback.
+enum ServiceOrder {
+    static func names(run: (String, [String]) -> String) -> [String] {
+        run("/usr/sbin/networksetup", ["-listnetworkserviceorder"]).split(separator: "\n").compactMap { line in
+            guard line.hasPrefix("("), !line.hasPrefix("(Hardware"), let close = line.firstIndex(of: ")")
+            else { return nil }
+            return line[line.index(after: close)...].trimmingCharacters(in: .whitespaces)
+        }
+    }
+
+    /// Puts Network Manager first, or back where it was.
+    static func set(first: Bool, run: (String, [String]) -> String) {
+        let current = names(run: run)
+        guard current.contains("Network Manager") else { return }
+        var order = current.filter { $0 != "Network Manager" }
+        if first {
+            UserDefaults.standard.set(current, forKey: "serviceOrder")
+            order.insert("Network Manager", at: 0)
+        } else if let saved = UserDefaults.standard.stringArray(forKey: "serviceOrder"),
+                  Set(saved) == Set(current), saved.first != "Network Manager" {
+            order = saved
+        } else {
+            order.append("Network Manager")
+        }
+        _ = run("/usr/sbin/networksetup", ["-ordernetworkservices"] + order)
+    }
+}
+
 private struct Anchors: PreferenceKey {
     static let defaultValue: [String: Anchor<CGRect>] = [:]
     static func reduce(value: inout [String: Anchor<CGRect>], nextValue: () -> [String: Anchor<CGRect>]) {
@@ -89,6 +118,8 @@ struct ConnectionsView: View {
     @ObservedObject var model: DashboardModel
     @State private var ports: [Port] = []
     @State private var keys: [Key] = []
+    @State private var keyFirst = false
+    @State private var switching = false
     @State private var from: String?
     @State private var to: String?
     private let timer = Timer.publish(every: 4, on: .main, in: .common).autoconnect()
@@ -151,6 +182,21 @@ struct ConnectionsView: View {
                     .allowsHitTesting(false)
                 }
             }
+            Toggle("Internet du Mac via Network Manager (les autres en secours)", isOn: Binding(
+                get: { keyFirst },
+                set: { on in
+                    keyFirst = on
+                    switching = true
+                    model.runOnBackground({ model in
+                        ServiceOrder.set(first: on) { model.run($0, $1) }
+                        return ""
+                    }) { _ in
+                        switching = false
+                        refresh()
+                    }
+                }))
+                .toggleStyle(.switch)
+                .disabled(switching || (!keyFirst && !ports.contains { $0.name == "Network Manager" && $0.ip != nil }))
             if let source = ports.first(where: \.internet) {
                 Label("Le Mac reçoit Internet par « \(source.name) » (\(source.id)).", systemImage: "globe")
                     .foregroundStyle(.green)
@@ -290,9 +336,11 @@ struct ConnectionsView: View {
         model.runOnBackground({ model in
             let found = Port.connected { model.run($0, $1) }
             let plugged = Key.plugged { model.run($0, $1) }
+            let first = ServiceOrder.names { model.run($0, $1) }.first == "Network Manager"
             DispatchQueue.main.async {
                 ports = found
                 keys = plugged
+                if !switching { keyFirst = first }
                 if !found.contains(where: { $0.id == from }) { from = nil; to = nil }
                 if to != nil && !found.contains(where: { $0.id == to }) { to = nil }
             }
