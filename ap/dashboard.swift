@@ -53,6 +53,7 @@ final class DashboardModel: ObservableObject {
     @Published var poolLease = ""
     @Published var maxClients = "32"
     @Published var reservations: [Reservation] = []
+    @Published var drivers: [String] = []
     @Published var newMac = ""
     @Published var newIP = ""
 
@@ -146,6 +147,7 @@ final class DashboardModel: ObservableObject {
         poolFirst = dhcp("start", or: "192.168.77.10")
         poolLast = dhcp("end", or: "192.168.77.136")
         poolLease = dhcp("lease", or: "3600")
+        drivers = installedDrivers()
         reservations = dhcpFile().components(separatedBy: "\n").compactMap { line in
             guard line.hasPrefix("reserve=") else { return nil }
             let rest = line.dropFirst("reserve=".count)
@@ -518,6 +520,41 @@ final class DashboardModel: ObservableObject {
         message = "WPS pendant 2 minutes : lance l'appairage sur l'appareil."
     }
 
+    /// Copies a driver library into the folder the daemon loads from.
+    func importDriver() {
+        let panel = NSOpenPanel()
+        panel.title = "Choisir un pilote (.dylib)"
+        panel.allowedContentTypes = [.init(filenameExtension: "dylib") ?? .data]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard url.pathExtension == "dylib" else {
+            message = "Ce n'est pas une bibliothèque .dylib."
+            return
+        }
+        let dir = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/A6210AP/drivers")
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let dst = dir.appendingPathComponent(url.lastPathComponent)
+            if FileManager.default.fileExists(atPath: dst.path) {
+                try FileManager.default.removeItem(at: dst)
+            }
+            try FileManager.default.copyItem(at: url, to: dst)
+            message = "Pilote \"\(url.lastPathComponent)\" importé. Il sera chargé au prochain démarrage de la carte."
+            drivers = installedDrivers()
+        } catch {
+            message = "Import impossible : " + error.localizedDescription
+        }
+    }
+
+    func installedDrivers() -> [String] {
+        let dir = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/A6210AP/drivers")
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+        return names.filter { $0.hasSuffix(".dylib") }.sorted()
+    }
+
     func openClientLog() {
         let path = helped ? "/var/log/a6210-card.log" : "/var/log/mt76-client.log"
         NSWorkspace.shared.open([URL(fileURLWithPath: path)],
@@ -610,6 +647,23 @@ struct Dashboard: View {
                                 Text("\(network.signal) dBm").foregroundStyle(.secondary)
                                 Button("Connecter") { model.promptJoin(network) }
                             }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(6)
+                }
+            }
+
+            if model.mode == 1 {
+                GroupBox("Pilotes") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(model.drivers, id: \.self) { name in
+                            Text(name).foregroundStyle(.secondary)
+                        }
+                        HStack {
+                            Button("Importer un pilote…") { model.importDriver() }
+                            Spacer()
+                            Text("dossier drivers/").foregroundStyle(.secondary)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)

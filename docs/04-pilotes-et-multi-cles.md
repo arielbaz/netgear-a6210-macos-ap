@@ -53,12 +53,17 @@ fonctions libres), déplacer l'implémentation MT7612U derrière cette table,
 | Étape | Contenu | Effort |
 |---|---|---|
 | M1 | chargeur `dlopen` : **fait** (`daemon/hw/mt_loader.c`, généré par `tools/gen_loader.py`) | fait |
-| M2 | `make plugin` + `PLUGIN=1 make daemon` : **fait** ; import dans l'app : reste | 0,5 j |
+| M2 | `make plugin` + `PLUGIN=1 make daemon` + import depuis l'app : **fait** | fait |
 | M3 | plusieurs instances (clé par clé), sous-réseaux séparés | 2-3 j |
 | M4 | table de routage/NAT dans l'application | 2-3 j |
 
 Le dossier des pilotes est `~/Library/Application Support/A6210AP/drivers`
-(`MT76_DRIVERS` pour le changer) ; `make plugin` y produit `mt7612u.dylib`.
+(`MT76_DRIVERS` pour le changer) ; `make plugin` produit `mt7612u.dylib` et
+l'application a un bouton « Importer un pilote… » qui le copie là.
+
+Le démon livré dans le paquet reste **statique** : le chargement de pilote ne
+s'active que pour un démon construit avec `PLUGIN=1 make daemon` (la bascule par
+défaut attend un test matériel).
 
 Tant que M1-M2 ne sont pas faits, l'ajout d'une clé reste une recompilation
 (`make BACKEND=...`), ce qui marche déjà et est documenté dans
