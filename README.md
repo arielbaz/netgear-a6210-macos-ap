@@ -2,8 +2,6 @@
 
 # Netgear A6210 Wi-Fi access point for macOS (Apple silicon)
 
-The project has three separate parts:
-
 The project has two separate parts:
 
 | Part | What it does | Docs |
@@ -11,9 +9,23 @@ The project has two separate parts:
 | **1. The USB key** | firmware, radio, 802.11, transmit/receive | [docs/01-la-cle.md](docs/01-la-cle.md) |
 | **2. How it is used** | access point / repeater, Wi-Fi client card, DHCP, NAT, and the macOS Network settings / Internet Sharing integration (blocked) | [docs/02-modes-et-routage.md](docs/02-modes-et-routage.md) |
 
-Turns a **Netgear A6210** USB adapter (MediaTek MT7612U, `0846:9053`) into a
-Wi-Fi access point that shares the Mac's Internet connection. User space only:
-no kernel extension, SIP stays on.
+Turns a **Netgear A6210** USB adapter (MediaTek MT7612U, `0846:9053`) into
+either a **second Wi-Fi card** for the Mac or a **Wi-Fi access point / repeater**
+that shares the Mac's connection. User space only: no kernel extension, SIP
+stays on.
+
+## Two modes
+
+- **Wi-Fi card** (default): the key joins a network as a station. It gets a DHCP
+  lease, configures a real `utun` interface (visible in System Settings >
+  Network) and, if asked, the default route. A scan list with hidden SSIDs
+  filtered and a join dialog live in the menu bar panel.
+- **Access point / repeater**: hostapd serves the network, with its own DHCP
+  (up to 127 clients, MAC reservations), NAT through `pf`, WPS push button and
+  the same-SSID repeater option.
+
+Both modes are started by the root service, so no password is asked once the
+package is installed. Routing helpers live in `scripts/route.sh`.
 
 Built on [mt76-osx](https://github.com/mt76-osx/mt76-osx) (USB and hardware
 layer, see [README.mt76-osx.md](README.mt76-osx.md)), the Linux `mt76` driver
@@ -163,12 +175,14 @@ use only channels allowed where you are.
 
 ## Limitations
 
-- No scan for neighbouring networks before using 80 MHz.
+- No scan for neighbouring networks before using 80 MHz in access point mode.
 - Group traffic is copied, encrypted, to every client: with many clients, a
   group-key multicast path would be cheaper.
 - The TIM bitmap announces a single association ID, so buffered frames for
   sleeping clients beyond the first are delivered late.
-- Many simultaneous clients are untested on hardware.
+- Many simultaneous clients and receive aggregation are untested under load.
+- The card mode associates and asks for a lease, but the lease was not yet
+  observed on hardware (the daemon logs DHCP attempts to `/var/log/a6210-card.log`).
 - `start.sh` runs a binary from your own folder as root: development only.
 - The client can reach services listening on the Mac.
 
