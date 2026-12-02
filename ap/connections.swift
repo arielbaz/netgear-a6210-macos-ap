@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Every link plugged into the Mac, drawn around it, with or without an address.
 import SwiftUI
+import SystemConfiguration
 import Combine
 
 struct Port: Identifiable, Equatable {
@@ -108,6 +109,25 @@ enum ServiceOrder {
             order.append("Network Manager")
         }
         _ = run("/usr/sbin/networksetup", ["-ordernetworkservices"] + order)
+    }
+}
+
+/// Posts a notification as soon as macOS reports that an interface, an address
+/// or the default route changed.
+final class NetworkWatcher {
+    static let changed = Notification.Name("networkChanged")
+    static let shared = NetworkWatcher()
+    private var store: SCDynamicStore?
+
+    private init() {
+        store = SCDynamicStoreCreate(nil, "NetworkManager" as CFString, { _, _, _ in
+            NotificationCenter.default.post(name: NetworkWatcher.changed, object: nil)
+        }, nil)
+        guard let store else { return }
+        let patterns = ["State:/Network/Global/IPv4",
+                        "State:/Network/Interface/.*/(Link|IPv4|AirPort)"]
+        SCDynamicStoreSetNotificationKeys(store, nil, patterns as CFArray)
+        SCDynamicStoreSetDispatchQueue(store, .main)
     }
 }
 
@@ -248,7 +268,11 @@ struct ConnectionsView: View {
             }
         }
         .padding()
-        .onAppear { refresh() }
+        .onAppear {
+            _ = NetworkWatcher.shared
+            refresh()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NetworkWatcher.changed)) { _ in refresh() }
         .onReceive(Self.timer) { _ in refresh() }
     }
 
@@ -376,7 +400,8 @@ struct ConnectionsView: View {
     }
 
     private func refresh() {
-        model.runOnBackground({ model in
+        let model = model
+        DispatchQueue.global(qos: .userInitiated).async {
             let found = Port.connected { model.run($0, $1) }
             let plugged = Key.plugged { model.run($0, $1) }
             let first = ServiceOrder.names { model.run($0, $1) }.first == "Network Manager"
@@ -388,7 +413,6 @@ struct ConnectionsView: View {
                 if let start = from, !ids.contains(start) { from = nil }
                 links.removeAll { !ids.contains($0.from) || !ids.contains($0.to) }
             }
-            return ""
-        }) { _ in }
+        }
     }
 }
