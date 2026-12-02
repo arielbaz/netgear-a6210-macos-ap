@@ -78,7 +78,9 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ n: Notification) {
         menu.delegate = self
-        item.menu = menu
+        item.button?.target = self
+        item.button?.action = #selector(togglePanel)
+        item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         ensureConf()
         refresh()
         openWindow()
@@ -160,6 +162,25 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add(L("Ouvrir la fenêtre…", "Open the window…"), #selector(openWindow), "macwindow")
         m.addItem(.separator())
         add(L("Quitter", "Quit"), #selector(quit), "power")
+    }
+
+    var panel: NSPopover?
+
+    /// The menu bar icon opens the panel, like the old MT76 app did.
+    @objc func togglePanel() {
+        if let panel, panel.isShown {
+            panel.performClose(nil)
+            return
+        }
+        let model = dashboardModel ?? DashboardModel(root: root)
+        dashboardModel = model
+        let p = NSPopover()
+        p.behavior = .transient
+        p.contentViewController = NSHostingController(rootView: Dashboard(model: model))
+        if let button = item.button {
+            p.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        }
+        panel = p
     }
 
     var dashboardWindow: NSWindow?
