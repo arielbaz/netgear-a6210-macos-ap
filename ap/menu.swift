@@ -36,6 +36,66 @@ func stick(_ size: CGFloat, _ color: NSColor, tile: Bool = false) -> NSImage {
     }
 }
 
+/// The card's menu bar icon: the usual Wi-Fi fan with five levels (the dot and
+/// four arcs) instead of three.
+func signalIcon(_ bars: Int) -> NSImage {
+    let image = NSImage(size: NSSize(width: 22, height: 16), flipped: false) { _ in
+        /* Filled bands, like the system's fan, rather than thin strokes. */
+        let center = NSPoint(x: 11, y: 1)
+        for level in 0..<5 {
+            let inner = level == 0 ? 0 : 3.6 + CGFloat(level - 1) * 2.8 + 0.9
+            let outer = 3.6 + CGFloat(level) * 2.8
+            let band = NSBezierPath()
+            band.appendArc(withCenter: center, radius: outer, startAngle: 45, endAngle: 135)
+            if level == 0 {
+                band.line(to: center)
+            } else {
+                band.appendArc(withCenter: center, radius: inner, startAngle: 135, endAngle: 45, clockwise: true)
+            }
+            band.close()
+            NSColor.black.withAlphaComponent(level < bars ? 1 : 0.28).setFill()
+            band.fill()
+        }
+        return true
+    }
+    image.isTemplate = true
+    image.accessibilityDescription = "Signal \(bars) sur 5"
+    return image
+}
+
+/// Five bars, small to tall.
+func barsIcon(_ bars: Int) -> NSImage {
+    let image = NSImage(size: NSSize(width: 18, height: 15), flipped: false) { _ in
+        for i in 0..<5 {
+            NSColor.black.withAlphaComponent(i < bars ? 1 : 0.28).setFill()
+            NSBezierPath(roundedRect: NSRect(x: 1 + CGFloat(i) * 3.4, y: 1, width: 2.4, height: 4 + CGFloat(i) * 2.4),
+                         xRadius: 1, yRadius: 1).fill()
+        }
+        return true
+    }
+    image.isTemplate = true
+    image.accessibilityDescription = "Signal \(bars) sur 5"
+    return image
+}
+
+/// Two keys plugged in: the fan cut in two with a line between. The left half is
+/// the one in use, the right half (dimmed) the one that is only plugged in.
+func splitIcon(_ bars: Int) -> NSImage {
+    let used = signalIcon(bars), other = signalIcon(5)
+    let image = NSImage(size: NSSize(width: 26, height: 16), flipped: false) { _ in
+        used.draw(in: NSRect(x: 0, y: 0, width: 11, height: 16), from: NSRect(x: 0, y: 0, width: 11, height: 16),
+                  operation: .sourceOver, fraction: 1)
+        other.draw(in: NSRect(x: 15, y: 0, width: 11, height: 16), from: NSRect(x: 11, y: 0, width: 11, height: 16),
+                   operation: .sourceOver, fraction: 0.5)
+        NSColor.black.setFill()
+        NSBezierPath(roundedRect: NSRect(x: 12.4, y: 0, width: 1.2, height: 15), xRadius: 0.6, yRadius: 0.6).fill()
+        return true
+    }
+    image.isTemplate = true
+    image.accessibilityDescription = "Deux clés Wi-Fi branchées"
+    return image
+}
+
 // "--icon DIR" renders the application icon set, used by menu.sh.
 func writeIcons(_ dir: String) throws {
     for base in [16, 32, 128, 256, 512] {
@@ -56,6 +116,7 @@ func writeIcons(_ dir: String) throws {
 @main
 struct RepeaterApp: App {
     @StateObject private var model: DashboardModel
+    @AppStorage("iconStyle") private var iconStyle = "auto"
 
     init() {
         let args = CommandLine.arguments
@@ -70,13 +131,30 @@ struct RepeaterApp: App {
         MenuBarExtra {
             Dashboard(model: model)
         } label: {
-            /* Wi-Fi in a circle for the card, the router for the access point. */
-            Label("A6210", systemImage: !model.plugged && !model.running && !model.clientRunning ? "wifi.slash"
-                : model.mode == 1 ? (model.clientRunning ? "wifi.circle.fill" : "wifi.circle")
-                : (model.running ? "wifi.router.fill" : "wifi.router"))
+            /* The Wi-Fi fan for the card, the router for the access point. */
+            if iconStyle == "auto" && model.mode == 1 && (model.plugged || model.clientRunning) {
+                /* The system's own fan. */
+                Image(systemName: "wifi")
+            } else if iconStyle == "auto" && model.keys >= 2 {
+                Image(nsImage: splitIcon(model.bars))
+            } else if iconStyle == "auto" && model.keys == 0 && !model.running && !model.clientRunning && model.wired {
+                Image(systemName: "cable.connector")
+            } else if !model.plugged && !model.running && !model.clientRunning {
+                Image(systemName: "wifi.slash")
+            } else if iconStyle == "cable" {
+                Image(systemName: "cable.connector")
+            } else if model.mode == 1 && iconStyle == "circle" {
+                Image(systemName: model.clientRunning ? "wifi.circle.fill" : "wifi.circle")
+            } else if model.mode == 1 && iconStyle == "bars" {
+                Image(nsImage: barsIcon(model.bars))
+            } else if model.mode == 1 {
+                Image(nsImage: signalIcon(model.bars))
+            } else {
+                Image(systemName: model.running ? "wifi.router.fill" : "wifi.router")
+            }
         }
         .menuBarExtraStyle(.window)
-        Window("Wi-Fi USB", id: "main") {
+        Window("Network Manager", id: "main") {
             MainWindow(model: model)
         }
         .defaultLaunchBehavior(.suppressed)

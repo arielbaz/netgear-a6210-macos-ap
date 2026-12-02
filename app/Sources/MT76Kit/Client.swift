@@ -276,6 +276,21 @@ public final class Client {
         try set("psk", isRawKey ? password : "\"\(password)\"")
     }
 
+    /// Saves a network for later, without leaving the current one.
+    public func add(ssid: Data, password: String, security: Security) throws {
+        guard try !savedNetworks().contains(where: { $0.ssid == ssid }) else { return }
+        guard let id = Int(try control.request("ADD_NETWORK")
+            .trimmingCharacters(in: .whitespacesAndNewlines)) else {
+            throw ControlError("the daemon cannot add a network")
+        }
+        var keep = false
+        defer { if !keep { _ = try? control.request("REMOVE_NETWORK \(id)") } }
+        try configure(id, ssid: ssid, password: password, security: security, hidden: false)
+        try control.command("ENABLE_NETWORK \(id)")
+        _ = try? control.request("SAVE_CONFIG")
+        keep = true
+    }
+
     /// Joins a network and waits until it works or clearly will not. The
     /// network is saved only if the connection succeeds.
     public func connect(ssid: Data, password: String?, security: Security,

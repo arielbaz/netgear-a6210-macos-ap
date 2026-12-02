@@ -135,6 +135,8 @@ The network stays 192.168.77.0/24 with the gateway on 192.168.77.1, matching the
 
 ## Other adapters
 
+Step-by-step guide (French), tried keys and measured speeds: [docs/06-ajouter-une-cle.md](docs/06-ajouter-une-cle.md).
+
 The project is built in two layers, and only the lower one is tied to a
 specific adapter:
 

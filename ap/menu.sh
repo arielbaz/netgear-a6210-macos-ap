@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 AP_ROOT="${AP_ROOT:-$PWD}"
 APP="build/ap/Wi-Fi Repeater.app"
 mkdir -p "$APP/Contents/MacOS"
-swiftc -O -parse-as-library ap/menu.swift ap/dashboard.swift \
+swiftc -O -parse-as-library ap/menu.swift ap/dashboard.swift ap/connections.swift \
 	app/Sources/MT76Kit/Client.swift app/Sources/MT76Kit/ControlSocket.swift -o "$APP/Contents/MacOS/WiFiRepeater"
 ICONS=build/ap/AppIcon.iconset
 mkdir -p "$ICONS" "$APP/Contents/Resources"
@@ -15,7 +15,8 @@ cat > "$APP/Contents/Info.plist" <<PL
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>WiFiRepeater</string>
 <key>CFBundleIdentifier</key><string>io.github.a6210ap</string>
-<key>CFBundleName</key><string>Wi-Fi Repeater</string>
+<key>CFBundleName</key><string>Network Manager</string>
+<key>CFBundleDisplayName</key><string>Network Manager</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSUIElement</key><true/>
 <key>CFBundleIconFile</key><string>AppIcon</string>

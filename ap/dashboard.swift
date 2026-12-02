@@ -4,6 +4,7 @@
 import SwiftUI
 import Combine
 import CoreImage.CIFilterBuiltins
+import UniformTypeIdentifiers
 
 struct Station: Identifiable {
     let id = UUID()
@@ -29,11 +30,15 @@ final class DashboardModel: ObservableObject {
     @Published var networks: [Network] = []
     @Published var savedSSIDs: Set<Data> = []
     @Published var connectedSSID: Data?
+    /// 1 to 5 while connected, 0 otherwise.
+    @Published var bars = 0
+    /// Wi-Fi keys plugged in, and whether the Mac's Internet comes by cable.
+    @Published var keys = 0
+    @Published var wired = false
     @Published var connectingSSID: Data?
     /// The network whose password field is open.
     @Published var joinTarget: Network.ID?
     @Published var joinPassword = ""
-    @Published var showPassword = false
     private var lastLink: String?
     var menuOpen = false
     /// Joining and leaving wait for the daemon: apart from scans and commands.
@@ -166,11 +171,22 @@ final class DashboardModel: ObservableObject {
             let maxClients = limit.isEmpty ? "127" : limit
             let clients = self.readClients()
             var connectedSSID: Data?
+            var bars = 0
+            /* 0846:9053 and 0bda:c811, by their product numbers. */
+            let tree = self.run("/usr/sbin/ioreg", ["-p", "IOUSB", "-l", "-w0"])
+            let keys = ["\"idProduct\" = 36947", "\"idProduct\" = 51217"]
+                .reduce(0) { $0 + tree.components(separatedBy: $1).count - 1 }
+            let wired = Port.connected { self.run($0, $1) }
+                .contains { $0.internet && $0.symbol == "cable.connector" && $0.name != "Wi-Fi USB" }
             var networks: [Network] = []
             var saved: Set<Data> = []
             if clientRunning, let daemon = try? Client() {
                 if let status = try? daemon.status(), status["wpa_state"] == "COMPLETED" {
                     connectedSSID = status["ssid"].map { decodeSSID($0[...]) }
+                }
+                if connectedSSID != nil,
+                   let dbm = (try? daemon.driverStatus())?["signal"].flatMap({ Int($0) }), dbm < 0 {
+                    bars = dbm >= -55 ? 5 : dbm >= -62 ? 4 : dbm >= -70 ? 3 : dbm >= -78 ? 2 : 1
                 }
                 networks = (try? daemon.scanResults()) ?? []
                 saved = Set(((try? daemon.savedNetworks()) ?? []).map(\.ssid))
@@ -192,6 +208,9 @@ final class DashboardModel: ObservableObject {
                 }
                 self.clients = clients
                 self.connectedSSID = connectedSSID
+                self.bars = bars
+                self.keys = keys
+                self.wired = wired
                 self.networks = networks
                 self.savedSSIDs = saved
                 self.journal(clientRunning: clientRunning, running: running, ssid: connectedSSID)
@@ -319,7 +338,7 @@ final class DashboardModel: ObservableObject {
         }
         writeConf(["ssid": s, "wpa_passphrase": p, "hw_mode": editBand == 2 ? "g" : "a",
                    "max_num_sta": String(limit)])
-        message = "Réglages enregistrés : redémarre pour les appliquer."
+        message = nil
         reload()
     }
 
@@ -432,6 +451,46 @@ final class DashboardModel: ObservableObject {
         }
     }
 
+    /// The names macOS remembers for its own Wi-Fi.
+    @Published var macNetworks: [String] = []
+
+    func loadMacNetworks() {
+        runOnBackground({ model in
+            let ports = model.run("/usr/sbin/networksetup", ["-listallhardwareports"])
+                .components(separatedBy: "\n")
+            guard let i = ports.firstIndex(of: "Hardware Port: Wi-Fi"), i + 1 < ports.count,
+                  let device = ports[i + 1].split(separator: " ").last else { return "" }
+            return model.run("/usr/sbin/networksetup", ["-listpreferredwirelessnetworks", String(device)])
+        }) { [weak self] out in
+            self?.macNetworks = out.components(separatedBy: "\n").dropFirst()
+                .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        }
+    }
+
+    /// Copies one password from the Mac's keychain; macOS asks the user to
+    /// allow it. The password only goes to the card's saved networks.
+    func importFromMac(_ name: String) {
+        let ssid = Data(name.utf8)
+        let security = networks.first { $0.ssid == ssid }?.security ?? .wpa2
+        message = nil
+        linkQueue.async { [weak self] in
+            guard let self else { return }
+            let password = self.run("/usr/bin/security", ["find-generic-password",
+                "-D", "AirPort network password", "-a", name, "-w", "/Library/Keychains/System.keychain"])
+            var result = "« \(name) » importé."
+            if password.isEmpty {
+                result = "Rien d'importé : accès refusé, ou pas de mot de passe pour « \(name) » dans le trousseau."
+            } else {
+                do { try Client().add(ssid: ssid, password: password, security: security) }
+                catch { result = "Échec : \(error)" }
+            }
+            DispatchQueue.main.async {
+                self.message = result
+                self.reload()
+            }
+        }
+    }
+
     func forget(_ ssid: Data) {
         link(nil) { _ = try $0.forget(ssid: ssid) }
     }
@@ -471,10 +530,32 @@ struct Dashboard: View {
         })
     }
 
+    private func modeButton(_ title: String, mode: Int) -> some View {
+        let selected = model.mode == mode
+        return Button {
+            if !selected { withAnimation(.smooth(duration: 0.25)) { model.switchMode() } }
+        } label: {
+            Text(title)
+                .font(.subheadline.weight(selected ? .semibold : .regular))
+                .foregroundStyle(selected ? Color.white : Color.primary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(selected ? Color.accentColor : Color.clear, in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text(model.mode == 1 ? "Wi-Fi" : "Point d'accès").font(.headline)
+                HStack(spacing: 2) {
+                    modeButton("Wi-Fi", mode: 1)
+                    modeButton("Point d'accès", mode: 0)
+                }
+                .padding(2)
+                .background(Color.primary.opacity(0.08), in: Capsule())
+                .disabled(model.busy)
                 Spacer()
                 if model.busy || model.scanning { ProgressView().controlSize(.small) }
                 Toggle("", isOn: power)
@@ -518,11 +599,6 @@ struct Dashboard: View {
                     Text("Réglages avancés…")
                     Spacer()
                 }
-                MenuRow(action: { model.switchMode() }) {
-                    Text(model.mode == 1 ? "Passer en point d'accès…" : "Passer en carte Wi-Fi…")
-                    Spacer()
-                }
-                .disabled(model.busy)
                 MenuRow(action: openSettings) {
                     Text("Réglages Réseau…")
                     Spacer()
@@ -625,16 +701,13 @@ struct Dashboard: View {
         }
         if model.joinTarget == network.id {
             HStack {
-                PasswordField(title: "Mot de passe", text: $model.joinPassword, shown: model.showPassword)
+                PasswordField(title: "Mot de passe", text: $model.joinPassword)
                     .onSubmit { submit(network) }
                 Button("Se connecter") { submit(network) }
                     .disabled(model.joinPassword.count < 8)
             }
             .padding(.horizontal, 8)
-            Toggle("Afficher le mot de passe", isOn: $model.showPassword)
-                .toggleStyle(.checkbox)
-                .padding(.horizontal, 8)
-                .padding(.bottom, 4)
+            .padding(.bottom, 4)
         }
     }
 
@@ -668,10 +741,21 @@ struct MenuRow<Content: View>: View {
 struct PasswordField: View {
     var title: String
     @Binding var text: String
-    var shown: Bool
+    @State private var shown = false
+    @State private var hovering = false
 
     var body: some View {
-        if shown { TextField(title, text: $text) } else { SecureField(title, text: $text) }
+        HStack(spacing: 4) {
+            if shown { TextField(title, text: $text) } else { SecureField(title, text: $text) }
+            /* The eye appears under the pointer, and stays while the text is visible. */
+            Button { shown.toggle() } label: {
+                Image(systemName: shown ? "eye.slash" : "eye").frame(width: 20)
+            }
+            .buttonStyle(.borderless)
+            .opacity(hovering || shown ? 1 : 0)
+            .help(shown ? "Masquer le mot de passe" : "Afficher le mot de passe")
+        }
+        .onHover { hovering = $0 }
     }
 }
 
@@ -680,7 +764,7 @@ struct MainWindow: View {
     @ObservedObject var model: DashboardModel
     @State private var log = ""
     @State private var summary = ""
-    @State private var showQR = false
+    @State private var showPassword = false
 
     private func qrCode() -> NSImage? {
         func escape(_ text: String) -> String {
@@ -700,7 +784,7 @@ struct MainWindow: View {
         TabView {
             saved.tabItem { Text("Réseaux enregistrés") }
             accessPoint.tabItem { Text("Point d'accès") }
-            devices.tabItem { Text("Appareils") }
+            ConnectionsView(model: model).tabItem { Text("Connexions") }
             AddressingView(model: model).tabItem { Text("Avancé") }
             diagnostic.tabItem { Text("Diagnostic") }
         }
@@ -709,61 +793,117 @@ struct MainWindow: View {
         .onAppear { model.reload() }
     }
 
-    @ViewBuilder private var devices: some View {
-        if !model.running {
-            Text("Le point d'accès est arrêté.").foregroundStyle(.secondary)
-        } else {
-            Table(model.clients) {
-                TableColumn("Adresse IP") { Text($0.ip ?? "—").textSelection(.enabled) }
-                TableColumn("Adresse MAC") { Text($0.mac).textSelection(.enabled) }
-                TableColumn("Signal") { Text("\($0.signal) dBm") }
-                TableColumn("Veille") { Text($0.ps ? "oui" : "non") }
+    private var devices: some View {
+        Section("Appareils connectés (\(model.running ? model.clients.count : 0))") {
+            if !model.running {
+                Text("Le point d'accès est arrêté.").foregroundStyle(.secondary)
+            } else if model.clients.isEmpty {
+                Text("Aucun appareil connecté.").foregroundStyle(.secondary)
+            }
+            ForEach(model.running ? model.clients : []) { client in
+                HStack {
+                    VStack(alignment: .leading) {
+                        Text(client.ip ?? "Adresse IP inconnue")
+                        Text(client.mac).font(.caption).foregroundStyle(.secondary)
+                    }
+                    .textSelection(.enabled)
+                    Spacer()
+                    Text("\(client.signal) dBm" + (client.ps ? " · en veille" : "")).foregroundStyle(.secondary)
+                }
             }
         }
+    }
+
+    private var knownNames: [String] {
+        Set(model.savedSSIDs.map { String(decoding: $0, as: UTF8.self) })
+            .union(model.macNetworks)
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
     @ViewBuilder private var saved: some View {
         if !model.clientRunning {
             Text("Active le mode carte Wi-Fi pour voir les réseaux enregistrés.").foregroundStyle(.secondary)
         } else {
-            List(model.savedSSIDs.sorted { $0.lexicographicallyPrecedes($1) }, id: \.self) { ssid in
-                HStack {
-                    Text(String(decoding: ssid, as: UTF8.self))
-                    Spacer()
-                    Button("Oublier") { model.forget(ssid) }
+            List {
+                /* One list: what the card already holds, and what only the Mac
+                   knows, whose password is copied on the first use. */
+                ForEach(knownNames, id: \.self) { name in
+                    let ssid = Data(name.utf8)
+                    HStack {
+                        Text(name)
+                        Spacer()
+                        if model.savedSSIDs.contains(ssid) {
+                            Button("Oublier") { model.forget(ssid) }
+                        } else {
+                            Button("Autoriser…") { model.importFromMac(name) }
+                                .help("macOS demande une fois votre accord pour copier ce mot de passe")
+                        }
+                    }
                 }
+                if let message = model.message { Text(message).foregroundStyle(.secondary) }
             }
+            .onAppear { model.loadMacNetworks() }
         }
     }
 
     private var accessPoint: some View {
         Form {
-            TextField("Nom du réseau", text: $model.editSSID)
-            PasswordField(title: "Mot de passe", text: $model.editPassword, shown: model.showPassword)
-            Toggle("Afficher le mot de passe", isOn: $model.showPassword)
-            Picker("Bande", selection: $model.editBand) {
-                Text("2,4 GHz").tag(2)
-                Text("5 GHz").tag(5)
-            }
-            .pickerStyle(.segmented)
-            LabeledContent("Appareils autorisés : \(model.maxClients)") {
-                Slider(value: Binding(get: { Double(model.maxClients) ?? 127 },
-                                      set: { model.maxClients = String(Int($0.rounded())) }),
-                       in: 1...127)
-            }
-            Button("Enregistrer") { model.saveSettings() }
-            DisclosureGroup("Afficher le QR code", isExpanded: $showQR) {
-                if let code = qrCode() {
-                    Image(nsImage: code).interpolation(.none).resizable()
-                        .frame(width: 200, height: 200)
-                        .padding(8).background(Color.white)
-                    Text("Scanne avec un téléphone pour rejoindre « \(model.editSSID) ». Enregistre et redémarre d'abord si tu viens de modifier.")
-                        .font(.caption).foregroundStyle(.secondary)
+            Section {
+                TextField("Nom du réseau", text: $model.editSSID)
+                LabeledContent("Mot de passe") {
+                    if showPassword {
+                        HStack {
+                            TextField("", text: $model.editPassword).labelsHidden()
+                            Button { showPassword = false } label: { Image(systemName: "eye.slash") }
+                                .buttonStyle(.borderless)
+                                .help("Masquer")
+                        }
+                    } else {
+                        Button { showPassword = true } label: {
+                            Text(String(repeating: "•", count: max(8, model.editPassword.count)))
+                                .frame(maxWidth: .infinity, alignment: .trailing)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help("Cliquer pour afficher et modifier")
+                    }
                 }
+                Picker("Bande", selection: $model.editBand) {
+                    Text("2,4 GHz").tag(2)
+                    Text("5 GHz").tag(5)
+                }
+                .pickerStyle(.segmented)
+                LabeledContent("Appareils autorisés : \(model.maxClients)") {
+                    Slider(value: Binding(get: { Double(model.maxClients) ?? 127 },
+                                          set: { model.maxClients = String(Int($0.rounded())) }),
+                           in: 1...127)
+                }
+                if let message = model.message { Text(message).foregroundStyle(.secondary) }
+            } footer: {
+                Text("Enregistré automatiquement, appliqué au prochain démarrage du point d'accès.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
-            if let message = model.message { Text(message).foregroundStyle(.secondary) }
+            Section {
+                /* The whole line is the button. */
+                Button {
+                    if let code = qrCode() { QRPreview.show(code, network: model.editSSID) }
+                } label: {
+                    HStack {
+                        Text("QR code du réseau")
+                        Spacer()
+                        Image(systemName: "qrcode")
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            devices
         }
         .formStyle(.grouped)
+        /* Saved as soon as something changes; an incomplete entry only shows why. */
+        .onChange(of: [model.editSSID, model.editPassword, String(model.editBand), model.maxClients]) {
+            model.saveSettings()
+        }
     }
 
     private var diagnostic: some View {
@@ -812,12 +952,57 @@ struct AddressingView: View {
     @State private var router = ""
     @State private var dns = ""
     @State private var result = ""
-    @State private var adapters: [(id: String, name: String, status: String)] = []
+    /// Every adapter seen so far (USB id -> name), plugged in or not.
+    @State private var known = UserDefaults.standard.dictionary(forKey: "knownAdapters") as? [String: String] ?? [:]
+    @State private var plugged: Set<String> = []
+    /// Imported driver descriptions (USB id -> driver name). Data only, never code.
+    @State private var imported = UserDefaults.standard.dictionary(forKey: "importedDrivers") as? [String: String] ?? [:]
+    @State private var importing = false
+    @State private var importResult = ""
+    @AppStorage("iconStyle") private var iconStyle = "auto"
+
+    private struct DriverDescription: Decodable {
+        let name: String
+        let usb: String
+        let driver: String
+    }
+
+    private func status(_ id: String) -> String {
+        let driver = id == "0846:9053" ? "Pilote MediaTek intégré"
+            : id == "0bda:c811" ? "Realtek : à l'essai"
+            : imported[id].map { "« \($0) » importé, pas encore chargé" } ?? "Aucun pilote"
+        return (plugged.contains(id) ? "Branchée" : "Déconnectée") + " · " + driver
+    }
+
+    private func remember() {
+        UserDefaults.standard.set(known, forKey: "knownAdapters")
+        UserDefaults.standard.set(imported, forKey: "importedDrivers")
+    }
+
+    private func importDriver(_ result: Result<URL, Error>) {
+        do {
+            let url = try result.get()
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            let d = try JSONDecoder().decode(DriverDescription.self, from: Data(contentsOf: url))
+            let id = d.usb.lowercased()
+            guard id.range(of: "^[0-9a-f]{4}:[0-9a-f]{4}$", options: .regularExpression) != nil else {
+                importResult = "Identifiant USB invalide (attendu : 0bda:c811)."
+                return
+            }
+            known[id] = String(d.name.prefix(60))
+            imported[id] = String(d.driver.prefix(40))
+            remember()
+            importResult = "Description importée."
+        } catch {
+            importResult = "Fichier illisible. Format JSON : {\"name\": …, \"usb\": \"0bda:c811\", \"driver\": …}"
+        }
+    }
 
     /// USB adapters this software knows about or that look like Wi-Fi ones.
     private func detect() {
         model.runOnBackground({ $0.run("/usr/sbin/ioreg", ["-p", "IOUSB", "-l", "-w0"]) }) { out in
-            adapters = out.components(separatedBy: "+-o ").compactMap { block in
+            let found: [(String, String)] = out.components(separatedBy: "+-o ").compactMap { block in
                 func value(_ key: String) -> String? {
                     block.components(separatedBy: "\n").first { $0.contains("\"\(key)\" = ") }
                         .flatMap { $0.components(separatedBy: " = ").last }?
@@ -827,29 +1012,66 @@ struct AddressingView: View {
                       let product = value("idProduct").flatMap({ Int($0) }) else { return nil }
                 let name = value("USB Product Name") ?? "Clé USB"
                 let id = String(format: "%04x:%04x", vendor, product)
-                let status: String
-                if id == "0846:9053" {
-                    status = "Pilote MediaTek intégré"
-                } else if id == "0bda:c811" {
-                    status = "Realtek : à l'essai, pas encore utilisable dans l'application"
-                } else if ["802.11", "wlan", "wi-fi", "wireless"].contains(where: { name.lowercased().contains($0) }) {
-                    status = "Aucun pilote"
-                } else {
-                    return nil
-                }
-                return (id, name, status)
+                let wireless = ["802.11", "wlan", "wi-fi", "wireless"].contains { name.lowercased().contains($0) }
+                guard id == "0846:9053" || id == "0bda:c811" || imported[id] != nil || wireless else { return nil }
+                return (id, name)
             }
+            plugged = Set(found.map(\.0))
+            for (id, name) in found { known[id] = name }
+            remember()
         }
     }
 
     var body: some View {
         Form {
-            Section("Clés Wi-Fi détectées et pilotes") {
-                ForEach(adapters, id: \.id) { adapter in
-                    LabeledContent("\(adapter.name) (\(adapter.id))", value: adapter.status)
+            Section {
+                ForEach(known.keys.sorted(), id: \.self) { id in
+                    HStack {
+                        Image(systemName: "cable.connector")
+                            .foregroundStyle(plugged.contains(id) ? Color.blue : Color.secondary)
+                            .shadow(color: plugged.contains(id) ? .blue : .clear, radius: 6)
+                            .shadow(color: plugged.contains(id) ? .blue.opacity(0.7) : .clear, radius: 3)
+                            .frame(width: 24)
+                        VStack(alignment: .leading) {
+                            Text("\(known[id] ?? "Clé USB") (\(id))")
+                            Text(status(id)).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button {
+                            known[id] = nil
+                            imported[id] = nil
+                            remember()
+                        } label: {
+                            Image(systemName: "trash")
+                        }
+                        .buttonStyle(.borderless)
+                        .disabled(plugged.contains(id))
+                        .help(plugged.contains(id) ? "Débranche la clé pour la supprimer" : "Supprimer")
+                    }
                 }
-                if adapters.isEmpty { Text("Aucune clé détectée").foregroundStyle(.secondary) }
+                if known.isEmpty { Text("Aucune clé détectée").foregroundStyle(.secondary) }
                 Button("Actualiser") { detect() }
+                if !importResult.isEmpty { Text(importResult).font(.caption).foregroundStyle(.secondary) }
+            } header: {
+                HStack {
+                    Text("Clés Wi-Fi détectées et pilotes")
+                    Spacer()
+                    Button("Importer un pilote…") { importing = true }
+                        .controlSize(.small)
+                        .help("Fichier JSON : name, usb, driver. Aucun code n'est exécuté.")
+                }
+            }
+            .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { importDriver($0) }
+            Section("Icône de la barre de menu") {
+                Picker("Logo", selection: $iconStyle) {
+                    Label("Automatique (selon les clés et le mode)", systemImage: "wand.and.stars").tag("auto")
+                    Label { Text("Wi-Fi, 5 niveaux") } icon: { Image(nsImage: signalIcon(5)) }.tag("fan")
+                    Label { Text("Barres, de petite à grande") } icon: { Image(nsImage: barsIcon(5)) }.tag("bars")
+                    Label("Wi-Fi dans un cercle (ancien)", systemImage: "wifi.circle.fill").tag("circle")
+                    Label("Câble Ethernet", systemImage: "cable.connector").tag("cable")
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
             }
             Section("Adresse IP de la carte Wi-Fi") {
                 Picker("Configuration", selection: $manual) {
@@ -909,4 +1131,42 @@ struct AddressingView: View {
             result = out.isEmpty ? "Appliqué." : out
         }
     }
+}
+
+/// The QR code over the whole screen; a click or any key closes it.
+final class QRPreview: NSPanel {
+    private static var current: QRPreview?
+
+    static func show(_ code: NSImage, network: String) {
+        guard let screen = NSApp.keyWindow?.screen ?? NSScreen.main else { return }
+        current?.orderOut(nil)
+        let panel = QRPreview(contentRect: screen.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        panel.level = .modalPanel
+        panel.isOpaque = false
+        panel.backgroundColor = NSColor.black.withAlphaComponent(0.75)
+        let side: CGFloat = 220
+        panel.contentView = NSHostingView(rootView: VStack(spacing: 16) {
+            Image(nsImage: code).interpolation(.none).resizable()
+                .frame(width: side, height: side)
+                .padding(20).background(Color.white, in: RoundedRectangle(cornerRadius: 16))
+            Text(network).font(.title.bold())
+            Text("Cliquer ou appuyer sur une touche pour fermer").font(.callout)
+        }
+        .foregroundStyle(.white)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .onTapGesture { QRPreview.dismiss() })
+        current = panel
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    static func dismiss() {
+        current?.orderOut(nil)
+        current = nil
+    }
+
+    override var canBecomeKey: Bool { true }
+    override func keyDown(with event: NSEvent) { Self.dismiss() }
+    override func cancelOperation(_ sender: Any?) { Self.dismiss() }
 }

@@ -20,14 +20,15 @@ rm -rf "$BUILD"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$PAYLOAD/ap" \
 	"$PAYLOAD/build/ap" "$PAYLOAD/firmware" "$PAYLOAD/scripts" "$BUILD/scripts"
 
-swiftc -O -parse-as-library ap/menu.swift ap/dashboard.swift \
+swiftc -O -parse-as-library ap/menu.swift ap/dashboard.swift ap/connections.swift \
 	app/Sources/MT76Kit/Client.swift app/Sources/MT76Kit/ControlSocket.swift -o "$APP/Contents/MacOS/WiFiRepeater"
 cat > "$APP/Contents/Info.plist" <<PL
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>WiFiRepeater</string>
 <key>CFBundleIdentifier</key><string>io.github.a6210ap</string>
-<key>CFBundleName</key><string>Wi-Fi Repeater</string>
+<key>CFBundleName</key><string>Network Manager</string>
+<key>CFBundleDisplayName</key><string>Network Manager</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSUIElement</key><true/>
 <key>CFBundleIconFile</key><string>AppIcon</string>
