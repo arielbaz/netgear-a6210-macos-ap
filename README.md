@@ -14,6 +14,13 @@ either a **second Wi-Fi card** for the Mac or a **Wi-Fi access point / repeater*
 that shares the Mac's connection. User space only: no kernel extension, SIP
 stays on.
 
+## Uninstall
+
+```sh
+sudo "/Applications/Wi-Fi Repeater.app/Contents/Resources/payload/ap/uninstall.sh"
+# add --purge to erase the saved settings in /Users/Shared/A6210AP
+```
+
 ## Two modes
 
 - **Wi-Fi card** (default): the key joins a network as a station. It gets a DHCP
@@ -53,6 +60,13 @@ The driver recognises these MediaTek MT76x2U USB IDs. Only the A6210 has been tr
 | `2357:0137` | TP-Link TL-WDN6200 | untested |
 | `045e:02e6` | Xbox One Wireless Adapter | untested |
 | `045e:02fe` | Xbox One Wireless Adapter | untested |
+
+## Uninstall
+
+```sh
+sudo "/Applications/Wi-Fi Repeater.app/Contents/Resources/payload/ap/uninstall.sh"
+# add --purge to erase the saved settings in /Users/Shared/A6210AP
+```
 
 ## Two modes, one menu
 
