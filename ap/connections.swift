@@ -8,6 +8,7 @@ struct Port: Identifiable, Equatable {
     var name: String
     var ip: String?
     var internet: Bool      // carries the default route
+    var up = true           // false: present, but off or without a cable
 
     var virtual: Bool { !id.hasPrefix("en") }
 
@@ -33,14 +34,16 @@ struct Port: Identifiable, Equatable {
         let route = run("/sbin/route", ["-n", "get", "default"]).split(separator: "\n")
             .first { $0.contains("interface:") }?.split(separator: " ").last.map(String.init)
         var ports: [Port] = []
-        var device = "", ip: String?, active: Bool?, running = false
+        var device = "", ip: String?, active: Bool?, running = false, enabled = false
         func close() {
             let tunnel = device.hasPrefix("utun") && ip != nil
             let pair = device.hasPrefix("feth") && ip != nil
+            let present = device.hasPrefix("en") && names[device] != nil
+            let linked = enabled && (active ?? (running && names[device] != nil))
             let physical = (device.hasPrefix("en") || device.hasPrefix("bridge")) && (active ?? (running && names[device] != nil))
-            if physical || tunnel || pair {
+            if present || physical || tunnel || pair {
                 ports.append(Port(id: device, name: names[device] ?? (tunnel ? "Tunnel VPN" : "Interface"),
-                                  ip: ip, internet: device == route))
+                                  ip: ip, internet: device == route, up: tunnel || pair || linked))
             }
         }
         for line in run("/sbin/ifconfig", []).split(separator: "\n") {
@@ -50,6 +53,7 @@ struct Port: Identifiable, Equatable {
                 ip = nil
                 active = nil
                 running = line.contains("RUNNING")
+                enabled = line.contains("<UP")
             } else {
                 let words = line.split(whereSeparator: \.isWhitespace)
                 if words.first == "inet", words.count > 1 { ip = String(words[1]) }
@@ -122,7 +126,7 @@ struct ConnectionsView: View {
     @State private var switching = false
     @State private var from: String?
     @State private var to: String?
-    private let timer = Timer.publish(every: 4, on: .main, in: .common).autoconnect()
+    private static let timer = Timer.publish(every: 4, on: .main, in: .common).autoconnect()
 
     private func port(_ id: String?) -> Port? { ports.first { $0.id == id } }
 
@@ -164,7 +168,7 @@ struct ConnectionsView: View {
                                     let colour = port.internet ? Color.green : Color.secondary.opacity(0.4)
                                     line(start, end)
                                         .stroke(colour, style: StrokeStyle(lineWidth: port.internet ? 3 : 1.5,
-                                                                           dash: port.ip == nil ? [4, 4] : []))
+                                                                           dash: port.ip == nil || !port.up ? [4, 4] : []))
                                     if port.internet {
                                         ForEach([0.5, 1.0], id: \.self) { t in arrow(start, end, end, at: t).fill(colour) }
                                     }
@@ -219,7 +223,7 @@ struct ConnectionsView: View {
         }
         .padding()
         .onAppear { refresh() }
-        .onReceive(timer) { _ in refresh() }
+        .onReceive(Self.timer) { _ in refresh() }
     }
 
     private var devices: some View {
@@ -257,7 +261,7 @@ struct ConnectionsView: View {
                         if port.id == from { badge("1 · Source", .blue) }
                         if port.id == to { badge("2 · Destination", .orange) }
                         Text(port.name).lineLimit(1)
-                        Text("\(port.id) · \(port.ip ?? "sans adresse IP")").font(.caption).foregroundStyle(.secondary)
+                        Text("\(port.id) · \(port.up ? (port.ip ?? "sans adresse IP") : "désactivée ou sans lien")").font(.caption).foregroundStyle(.secondary)
                     }
                     .frame(width: 150)
                     .padding(8)
@@ -269,6 +273,7 @@ struct ConnectionsView: View {
                                                    dash: port.virtual ? [5, 3] : [])))
                 }
                 .buttonStyle(.plain)
+                .opacity(port.up ? 1 : 0.5)
                 .anchorPreference(key: Anchors.self, value: .bounds) { [port.id: $0] }
             }
         }
