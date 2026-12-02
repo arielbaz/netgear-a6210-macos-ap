@@ -13,7 +13,7 @@ struct Port: Identifiable, Equatable {
 
     var symbol: String {
         let n = name.lowercased()
-        return n.contains("wi-fi") ? "wifi" : n.contains("iphone") ? "iphone"
+        return n == "network manager" ? "wifi" : n.contains("wi-fi") ? "wifi" : n.contains("iphone") ? "iphone"
             : n.contains("vpn") ? "lock.shield" : n.contains("thunderbolt") ? "bolt.horizontal"
             : "cable.connector"
     }
@@ -119,6 +119,10 @@ struct ConnectionsView: View {
                     .allowsHitTesting(false)
                 }
             }
+            if let source = ports.first(where: \.internet) {
+                Label("Le Mac reçoit Internet par « \(source.name) » (\(source.id)).", systemImage: "globe")
+                    .foregroundStyle(.green)
+            }
             if ports.isEmpty { Text("Aucune connexion branchée").foregroundStyle(.secondary) }
             if let a = port(from), let b = port(to) {
                 Text("Partager « \(a.name) » (\(a.id)) vers « \(b.name) » (\(b.id))").bold()
@@ -149,6 +153,9 @@ struct ConnectionsView: View {
                     VStack(spacing: 3) {
                         Image(systemName: port.symbol).font(.title2)
                             .foregroundStyle(port.virtual ? Color.purple : Color.teal)
+                        Text(port.virtual ? "Virtuelle" : port.name == "Network Manager" ? "Physique · clé Wi-Fi USB" : "Physique")
+                            .font(.caption2.bold()).foregroundStyle(port.virtual ? Color.purple : Color.teal)
+                        if port.internet { badge("Internet du Mac", .green) }
                         if port.id == from { badge("1 · Source", .blue) }
                         if port.id == to { badge("2 · Destination", .orange) }
                         Text(port.name).lineLimit(1)

@@ -325,6 +325,14 @@ final class DashboardModel: ObservableObject {
         }
     }
 
+    /// Push-button mode stays open for the two minutes the standard sets.
+    @Published var wpsEnd = Date.distantPast
+
+    func startWPS() {
+        send("wps")
+        wpsEnd = Date().addingTimeInterval(120)
+    }
+
     func saveSettings() {
         let s = editSSID, p = editPassword
         guard (1...32).contains(s.utf8.count), (8...63).contains(p.utf8.count),
@@ -897,6 +905,26 @@ struct MainWindow: View {
                 }
                 .buttonStyle(.plain)
             }
+            Section {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    let left = Int(model.wpsEnd.timeIntervalSince(context.date).rounded(.up))
+                    Button { model.startWPS() } label: {
+                        HStack {
+                            Text(left > 0 ? "WPS en cours : appuie sur WPS sur l'appareil" : "Connecter un appareil par WPS")
+                            Spacer()
+                            if left > 0 { Text(String(format: "%d:%02d", left / 60, left % 60)).monospacedDigit() }
+                            Image(systemName: "dot.radiowaves.left.and.right")
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!model.running || !model.helped || left > 0)
+                }
+            } footer: {
+                Text(model.running ? "Ouvre le réseau aux nouveaux appareils pendant 2 minutes."
+                     : "Démarre le point d'accès pour utiliser le WPS.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             devices
         }
         .formStyle(.grouped)
@@ -1062,17 +1090,6 @@ struct AddressingView: View {
                 }
             }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { importDriver($0) }
-            Section("Icône de la barre de menu") {
-                Picker("Logo", selection: $iconStyle) {
-                    Label("Automatique (selon les clés et le mode)", systemImage: "wand.and.stars").tag("auto")
-                    Label { Text("Wi-Fi, 5 niveaux") } icon: { Image(nsImage: signalIcon(5)) }.tag("fan")
-                    Label { Text("Barres, de petite à grande") } icon: { Image(nsImage: barsIcon(5)) }.tag("bars")
-                    Label("Wi-Fi dans un cercle (ancien)", systemImage: "wifi.circle.fill").tag("circle")
-                    Label("Câble Ethernet", systemImage: "cable.connector").tag("cable")
-                }
-                .pickerStyle(.inline)
-                .labelsHidden()
-            }
             Section("Adresse IP de la carte Wi-Fi") {
                 Picker("Configuration", selection: $manual) {
                     Text("Automatique (DHCP)").tag(false)
@@ -1086,6 +1103,16 @@ struct AddressingView: View {
                 TextField("Serveurs DNS (vide : automatiques)", text: $dns)
                 Button("Appliquer") { apply() }
                 if !result.isEmpty { Text(result).foregroundStyle(.secondary) }
+            }
+            Section {
+                Picker("Icône de la barre de menu", selection: $iconStyle) {
+                    Text("Automatique").tag("auto")
+                    Text("Wi-Fi, 5 niveaux").tag("fan")
+                    Text("Barres").tag("bars")
+                    Text("Wi-Fi dans un cercle").tag("circle")
+                    Text("Câble Ethernet").tag("cable")
+                }
+                .pickerStyle(.menu)
             }
         }
         .formStyle(.grouped)
