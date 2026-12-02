@@ -19,6 +19,7 @@
 
 /* Frames taken per call, so that the radio can keep up. */
 #define READ_BATCH	32
+#define BACKLOG_MAX	96	/* frames left waiting for the radio */
 
 struct netif_dext {
 	struct netif n;
@@ -116,6 +117,15 @@ static bool dext_read(struct netif *n, int max, netif_tx_cb tx, void *ctx)
 
 	while (read(d->pipe[0], drain, sizeof(drain)) > 0)
 		;
+	/*
+	 * On a slow link a full ring is seconds of delay for everything behind
+	 * it. Drop the oldest frames beyond a short backlog, so that TCP slows
+	 * down instead of filling it.
+	 */
+	while (__atomic_load_n(&d->shared->to_daemon.tail, __ATOMIC_ACQUIRE) -
+	       __atomic_load_n(&d->shared->to_daemon.head, __ATOMIC_RELAXED) >
+	       BACKLOG_MAX && mt76_ring_peek(&d->shared->to_daemon, &len))
+		mt76_ring_consume(&d->shared->to_daemon);
 	for (i = 0; i < READ_BATCH && i < max; i++) {
 		slot = mt76_ring_peek(&d->shared->to_daemon, &len);
 		if (!slot)
