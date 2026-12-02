@@ -62,6 +62,7 @@ final class DashboardModel: ObservableObject {
 
     let root: String
     let helper = "/Library/PrivilegedHelperTools/a6210-ap"
+    private let commandQueue = DispatchQueue(label: "a6210.commands", qos: .userInitiated)
     var helped: Bool { FileManager.default.isWritableFile(atPath: helper + "/inbox") }
 
     func ensureConf() {
@@ -100,6 +101,17 @@ final class DashboardModel: ObservableObject {
     }
 
     // MARK: - shell
+
+    /// Runs work on the command queue, then hands the result back on the main
+    /// thread. Every blocking shell command must go through here.
+    func runOnBackground(_ work: @escaping (DashboardModel) -> String,
+                         then: @escaping (String) -> Void) {
+        commandQueue.async { [weak self] in
+            guard let self else { return }
+            let out = work(self)
+            DispatchQueue.main.async { then(out) }
+        }
+    }
 
     @discardableResult
     func run(_ tool: String, _ args: [String] = []) -> String {
@@ -503,13 +515,15 @@ final class DashboardModel: ObservableObject {
         }
         scanning = true
         message = nil
-        let started = cli(["scan"])
-        if started.contains("Failed to connect") || started.contains("FAIL") {
-            scanning = false
-            message = "La carte ne répond pas : " + started
-            return
+        runOnBackground({ $0.cli(["scan"]) }) { [weak self] started in
+            guard let self else { return }
+            if started.contains("Failed to connect") || started.contains("FAIL") {
+                self.scanning = false
+                self.message = "La carte ne répond pas : " + started
+            } else {
+                self.pollScan(remaining: 14)
+            }
         }
-        pollScan(remaining: 14)
     }
 
     /// A full scan walks every channel: 4 s was often too short, so poll until
@@ -517,13 +531,16 @@ final class DashboardModel: ObservableObject {
     func pollScan(remaining: Int) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
             guard let self else { return }
-            let found = self.parseScan(self.cli(["scan_results"]))
-            if !found.isEmpty || remaining <= 2 {
-                self.scanning = false
-                self.networks = found.sorted { $0.signal > $1.signal }
-                if found.isEmpty { self.message = "Aucun réseau vu (carte connectée à un réseau ?)." }
-            } else {
-                self.pollScan(remaining: remaining - 2)
+            self.runOnBackground({ $0.cli(["scan_results"]) }) { [weak self] out in
+                guard let self else { return }
+                let found = self.parseScan(out)
+                if !found.isEmpty || remaining <= 2 {
+                    self.scanning = false
+                    self.networks = found.sorted { $0.signal > $1.signal }
+                    if found.isEmpty { self.message = "Aucun réseau vu (carte connectée à un réseau ?)." }
+                } else {
+                    self.pollScan(remaining: remaining - 2)
+                }
             }
         }
     }
@@ -573,17 +590,26 @@ final class DashboardModel: ObservableObject {
 
     func join(_ network: WifiNetwork, password: String) {
         guard clientRunning else { return }
-        let id = cli(["add_network"]).components(separatedBy: "\n").last ?? ""
-        guard !id.isEmpty, Int(id) != nil else { message = "La carte refuse un nouveau réseau."; return }
-        _ = cli(["set_network", id, "ssid", "\"\(network.ssid)\""])
-        if password.isEmpty {
-            _ = cli(["set_network", id, "key_mgmt", "NONE"])
-        } else {
-            _ = cli(["set_network", id, "psk", "\"\(password)\""])
+        busy = true
+        runOnBackground({ model in
+            let id = model.cli(["add_network"]).components(separatedBy: "\n").last ?? ""
+            guard !id.isEmpty, Int(id) != nil else { return "refused" }
+            _ = model.cli(["set_network", id, "ssid", "\"\(network.ssid)\""])
+            if password.isEmpty {
+                _ = model.cli(["set_network", id, "key_mgmt", "NONE"])
+            } else {
+                _ = model.cli(["set_network", id, "psk", "\"\(password)\""])
+            }
+            _ = model.cli(["enable_network", id])
+            _ = model.cli(["select_network", id])
+            return "ok"
+        }) { [weak self] result in
+            guard let self else { return }
+            self.busy = false
+            self.message = result == "ok"
+                ? "Connexion à \(network.ssid) demandée."
+                : "La carte refuse un nouveau réseau."
         }
-        _ = cli(["enable_network", id])
-        _ = cli(["select_network", id])
-        message = "Connexion à \(network.ssid) demandée."
     }
 
     func wps() {
