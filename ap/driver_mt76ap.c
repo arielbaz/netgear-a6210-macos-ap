@@ -32,6 +32,17 @@ static int band24(void)
 /* DHCP pool: 192.168.77.10 to 192.168.77.70 */
 #define NET_LEASES	127
 
+static u64 now_ms(void)
+{
+	struct os_reltime t;
+
+	os_get_reltime(&t);
+	return (u64) t.sec * 1000 + t.usec / 1000;
+}
+
+#define MT_RX_BA_SLOTS	16
+#define MT_RX_BA_MS	100
+
 struct mtap_sta {
 	bool used, have_ptk, ps, first_frame;
 	u8 addr[ETH_ALEN];
@@ -44,6 +55,16 @@ struct mtap_sta {
 	int signal;
 	unsigned long win_ok, win_fail, win_retries, tx_ok, tx_drop, tx_wait;
 	struct { u16 len; u8 f[1536]; } q[16];
+	/* receive block ack: frames kept until the missing one arrives */
+	struct {
+		bool active;
+		u16 head, win;
+		u64 last_ms;
+		u16 len[MT_RX_BA_SLOTS];
+		u8 hdr[MT_RX_BA_SLOTS];
+		bool used[MT_RX_BA_SLOTS];
+		u8 f[MT_RX_BA_SLOTS][1536];
+	} ba_rx;
 	unsigned q_head, q_len;
 };
 
@@ -218,6 +239,79 @@ static void adapt_rate(struct mtap_sta *st)
 	st->win_ok = st->win_fail = st->win_retries = 0;
 }
 
+/* Hands one data frame to the wired side; block ack reordering calls it too. */
+static void sta_deliver(struct mtap *ap, struct mtap_sta *st, const u8 *f,
+			size_t len, size_t hdr);
+
+static void ba_rx_reset(struct mtap_sta *st)
+{
+	st->ba_rx.active = false;
+	for (int i = 0; i < MT_RX_BA_SLOTS; i++)
+		st->ba_rx.used[i] = false;
+}
+
+/* Delivers the frame at the head and every contiguous one after it. */
+static void ba_rx_flush(struct mtap *ap, struct mtap_sta *st)
+{
+	for (;;) {
+		int slot = st->ba_rx.head % MT_RX_BA_SLOTS;
+
+		if (!st->ba_rx.used[slot])
+			break;
+		st->ba_rx.used[slot] = false;
+		sta_deliver(ap, st, st->ba_rx.f[slot], st->ba_rx.len[slot],
+			    st->ba_rx.hdr[slot]);
+		st->ba_rx.head = (st->ba_rx.head + 1) & 0xfff;
+	}
+}
+
+/* A frame in a block ack session: keep it until the gap closes. */
+static void ba_rx_input(struct mtap *ap, struct mtap_sta *st, const u8 *f,
+			size_t len, size_t hdr, u64 now)
+{
+	u16 seq = WPA_GET_LE16(f + 22) >> 4;
+	int d = (seq - st->ba_rx.head) & 0xfff;
+
+	st->ba_rx.last_ms = now;
+	if (d == 0) {
+		sta_deliver(ap, st, f, len, hdr);
+		st->ba_rx.head = (st->ba_rx.head + 1) & 0xfff;
+		ba_rx_flush(ap, st);
+		return;
+	}
+	if (d < st->ba_rx.win) {
+		int slot = seq % MT_RX_BA_SLOTS;
+
+		if (!st->ba_rx.used[slot] && len <= sizeof(st->ba_rx.f[slot])) {
+			st->ba_rx.used[slot] = true;
+			st->ba_rx.len[slot] = (u16) len;
+			st->ba_rx.hdr[slot] = (u8) hdr;
+			os_memcpy(st->ba_rx.f[slot], f, len);
+		}
+		return;
+	}
+	/* Older than the window: a duplicate, drop it. */
+	if (d > 0xfff - st->ba_rx.win)
+		return;
+	/* Beyond the window: the session lost track, deliver directly. */
+	sta_deliver(ap, st, f, len, hdr);
+}
+
+/* Gives up on a missing frame after a while, so traffic never stalls. */
+static void ba_rx_timeout(struct mtap *ap, struct mtap_sta *st, u64 now)
+{
+	if (!st->ba_rx.active || now - st->ba_rx.last_ms < MT_RX_BA_MS)
+		return;
+	for (int i = 0; i < MT_RX_BA_SLOTS; i++) {
+		if (!st->ba_rx.used[(st->ba_rx.head + i) % MT_RX_BA_SLOTS])
+			continue;
+		st->ba_rx.head = (st->ba_rx.head + i) & 0xfff;
+		break;
+	}
+	ba_rx_flush(ap, st);
+	st->ba_rx.last_ms = now;
+}
+
 /* Block Ack action frames; hostapd leaves them to the driver. */
 static void send_action(struct mtap *ap, struct mtap_sta *st, const u8 *body,
 			size_t len)
@@ -252,12 +346,31 @@ static void block_ack_action(struct mtap *ap, struct mtap_sta *st, const u8 *b,
 		st->ba_on = WPA_GET_LE16(b + 3) == 0;
 		printf("mtap: " MACSTR " aggregation %s\n",
 		       MAC2STR(st->addr), st->ba_on ? "on" : "refused");
-	} else if (b[1] == 0 && len >= 9) {
-		/* Their aggregation needs a reorder buffer: decline for now. */
-		u8 r[9] = { 3, 1, b[2], 37, 0, b[3], b[4], b[5], b[6] };
+	} else if (b[1] == 0 && len >= 9) {	/* ADDBA request */
+		u16 params = WPA_GET_LE16(b + 3);
+		int tid = (params >> 2) & 0xf;
+		u16 win = params >> 6;
+		u16 ssn = WPA_GET_LE16(b + 7) >> 4;
+		u8 r[9] = { 3, 1, b[2], 0, 0, b[3], b[4], b[5], b[6] };
+
+		if (win > MT_RX_BA_SLOTS)
+			win = MT_RX_BA_SLOTS;
+		if (tid != 0 || win == 0) {
+			r[3] = 37;	/* no aggregation for this TID */
+		} else {
+			ba_rx_reset(st);
+			st->ba_rx.active = true;
+			st->ba_rx.head = ssn;
+			st->ba_rx.win = win;
+			st->ba_rx.last_ms = 0;
+			mt_dev_set_rx_ba(ap->dev, st->wcid, tid, true);
+			printf("mtap: " MACSTR " RX aggregation on (win %u)\n",
+			       MAC2STR(st->addr), win);
+		}
 		send_action(ap, st, r, sizeof(r));
 	} else if (b[1] == 2) {		/* DELBA */
 		st->ba_on = false;
+		ba_rx_reset(st);
 	}
 }
 
@@ -611,6 +724,24 @@ static int open_wire(struct mtap *ap, const char *ifname)
 
 static int mtap_leave(struct mtap *ap, const u8 *addr, u16 reason, u8 fc0);
 
+/* One data frame: either an A-MSDU to split or a single Ethernet payload. */
+static void sta_deliver(struct mtap *ap, struct mtap_sta *st, const u8 *f,
+			size_t len, size_t hdr)
+{
+	if ((f[0] & 0x80) && (f[24] & 0x80)) {	/* A-MSDU */
+		for (size_t o = hdr; o + 14 <= len; ) {
+			size_t l = WPA_GET_BE16(f + o + 12);
+
+			if (o + 14 + l > len)
+				break;
+			from_sta(ap, st, f + o, f + o + 14, l);
+			o += (14 + l + 3) & ~(size_t) 3;
+		}
+		return;
+	}
+	from_sta(ap, st, f + 16, f + hdr, len - hdr);
+}
+
 static void mtap_receive(int sock, void *eloop_ctx, void *sock_ctx)
 {
 	struct mtap *ap = eloop_ctx;
@@ -694,17 +825,10 @@ static void mtap_receive(int sock, void *eloop_ctx, void *sock_ctx)
 		ap->rx_pn[st->wcid][tid] = m.pn;
 	}
 	st->signal = m.signal;
-	if ((f[0] & 0x80) && (f[24] & 0x80)) {	/* A-MSDU */
-		for (size_t o = hdr; o + 14 <= len; ) {
-			size_t l = WPA_GET_BE16(f + o + 12);
-			if (o + 14 + l > len)
-				break;
-			from_sta(ap, st, f + o, f + o + 14, l);
-			o += (14 + l + 3) & ~(size_t) 3;
-		}
-	} else {
-		from_sta(ap, st, f + 16, f + hdr, len - hdr);
-	}
+	if (st->ba_rx.active && tid == 0)
+		ba_rx_input(ap, st, f, len, hdr, now_ms());
+	else
+		sta_deliver(ap, st, f, len, hdr);
 	if (!st->first_frame) {
 		st->first_frame = true;
 		printf("mtap: first encrypted data frame from " MACSTR
@@ -761,7 +885,11 @@ static void mtap_beacon(void *eloop_ctx, void *timeout_ctx)
 	}
 	if (++ap->ticks % 10 == 0) {
 		int sig = 0, n = 0;
+		u64 now = now_ms();
 
+		for (int i = 0; i < MT_WCID_STA_MAX; i++)
+			if (ap->sta[i].used)
+				ba_rx_timeout(ap, &ap->sta[i], now);
 		write_status(ap);
 		mt_dev_mac_check(ap->dev);
 		for (int i = 0; i < MT_WCID_STA_MAX; i++) {

@@ -128,9 +128,15 @@ Le démon est `build/mt76wland` (wpa_supplicant + notre couche 802.11). Il se
 connecte à un réseau comme une carte normale, mais **n'apparaît pas** dans
 Réglages Réseau (voir partie 3).
 
+## Agrégation en réception
+
+Le pilote accepte désormais l'ADDBA entrant d'un client (TID 0) et réordonne les
+sous-trames A-MPDU par numéro de séquence, avec une fenêtre de 16 trames et un
+délai de 100 ms avant de sauter une trame manquante. Le matériel est prévenu par
+`mt_dev_set_rx_ba()`. Non testé en charge.
+
 ## Ce qui n'est pas fait ici
 
-- Plusieurs appareils : jusqu'à 127 en théorie, non testé en charge.
 - Le trafic de groupe est copié et chiffré pour chaque client (une émission avec
   la clé de groupe serait plus économe).
 - La bitmap TIM n'annonce qu'un identifiant d'association : la livraison en
