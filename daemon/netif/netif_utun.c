@@ -257,6 +257,26 @@ static void utun_input(struct netif *n, const uint8_t *frame, size_t len)
 		say(u, "cannot write to %s: %s", u->ifname, strerror(errno));
 }
 
+/* Reconfigures the utun with the lease the access point handed out. */
+static void utun_configure(struct netif *n, const char *addr, const char *mask,
+			   const char *gw)
+{
+	struct netif_utun *u = (struct netif_utun *) n;
+	struct in_addr in;
+	const char *argv[7] = { "/sbin/ifconfig", u->ifname, "inet", addr, gw, "up", NULL };
+
+	(void) mask;
+	if (inet_aton(addr, &in))
+		u->my_ip = ntohl(in.s_addr);
+	if (inet_aton(gw, &in))
+		u->gw_ip = ntohl(in.s_addr);
+	if (ifconfig(u->ifname, addr, gw))
+		say(u, "cannot set %s to %s", u->ifname, addr);
+	else
+		say(u, "%s is now %s (gateway %s)", u->ifname, addr, gw);
+	(void) argv;
+}
+
 static void utun_set_link(struct netif *n, bool up)
 {
 	(void) n;
@@ -295,6 +315,7 @@ static const struct netif_ops utun_ops = {
 	.read = utun_read,
 	.input = utun_input,
 	.set_link = utun_set_link,
+	.configure = utun_configure,
 	.tick = utun_tick,
 	.status = utun_status,
 };

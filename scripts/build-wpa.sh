@@ -42,6 +42,8 @@ git -C "$SRC" checkout --quiet --force "$HOSTAP_COMMIT"
 
 cp "$ROOT/daemon/wpa/driver_mt76.c" "$SRC/src/drivers/"
 cp "$ROOT/daemon/wpa/l2_packet_mt76.c" "$SRC/src/l2_packet/"
+cp "$ROOT/daemon/wpa/dhcp_client.c" "$SRC/src/drivers/"
+cp "$ROOT/daemon/wpa/dhcp_client.h" "$SRC/src/drivers/"
 cp "$ROOT/daemon/wpa/mt76_daemon.h" "$SRC/src/drivers/"
 cp "$ROOT/daemon/wpa/mt76_daemon.h" "$SRC/src/l2_packet/"
 
@@ -53,7 +55,7 @@ DRV_CFLAGS += -DCONFIG_DRIVER_MT76
 DRV_CFLAGS += -I$(MT76_ROOT)/daemon/usb -I$(MT76_ROOT)/daemon/hw
 DRV_CFLAGS += -I$(MT76_ROOT)/daemon/wlan -I$(MT76_ROOT)/daemon/netif
 DRV_CFLAGS += $(MT76_PLUGIN_DEF)
-DRV_WPA_OBJS += ../src/drivers/driver_mt76.o
+DRV_WPA_OBJS += ../src/drivers/driver_mt76.o ../src/drivers/dhcp_client.o
 NEED_SME=y
 DRV_WPA_LIBS += $(MT76_NETLIB) $(MT76_LIB) -lobjc
 DRV_WPA_LIBS += -framework Foundation -framework IOKit -framework IOUSBHost

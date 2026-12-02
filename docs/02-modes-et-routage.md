@@ -104,6 +104,12 @@ la MAC de la passerelle par ARP, répond aux ARP pour sa propre adresse et
 envoie un paquet IP par trame Ethernet. La fenêtre graphique fournit les deux
 adresses et le bouton Démarrer/Arrêter.
 
+Depuis 0.2.0, le démon de carte fait aussi un **client DHCP** : une fois associé,
+il demande un bail au point d'accès (`daemon/wpa/dhcp_client.c`), puis configure
+l'interface avec l'adresse, le masque et la passerelle reçus. Le routeur par
+défaut n'est pas modifié : à toi de router le trafic vers l'interface, ou
+d'utiliser la table de routage prévue en M4.
+
 Limites : c'est une interface de type « tunnel », pas une carte Wi-Fi (pas de
 menu Wi-Fi, pas de scan) ; les adresses sont à fournir ; le chemin ARP/utun n'est
 pas encore testé sur matériel.

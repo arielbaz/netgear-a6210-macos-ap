@@ -23,6 +23,7 @@
 #include "mt_dev.h"
 #include "wlan.h"
 #include "netif.h"
+#include "dhcp_client.h"
 #include "mt_backend.h"
 #include "mt76_daemon.h"
 
@@ -43,6 +44,7 @@ struct mt76_drv {
 	mt_dev *dev;
 	wlan *wl;
 	struct netif *netif;
+	struct dhcp_client *dhcp;
 	u8 mac[ETH_ALEN];
 	char firmware_dir[512];
 	char netif_kind[16];
@@ -128,6 +130,11 @@ static void drv_timer(void *eloop_ctx, void *timeout_ctx)
 
 	next = wlan_poll(drv->wl);
 	now = drv_now_ms(drv);
+	if (drv->dhcp) {
+		u64 t = dhcp_tick(drv->dhcp, now);
+		if (t && t < next)
+			next = t;
+	}
 	if (drv->netif && drv->netif->ops->tick) {
 		t = drv->netif->ops->tick(drv->netif, now, drv_netif_tx, drv);
 		if (t && t < next)
@@ -188,12 +195,35 @@ static void drv_netif_readable(int sock, void *eloop_ctx, void *sock_ctx)
 	drv_netif_pump(eloop_ctx);
 }
 
+static void drv_dhcp_tx(void *ctx, const u8 *frame, size_t len)
+{
+	struct mt76_drv *drv = ctx;
+
+	wlan_send_ethernet(drv->wl, frame, len);
+}
+
+static void drv_dhcp_bound(void *ctx, const char *ip, const char *mask,
+			   const char *gw, const char *dns)
+{
+	struct mt76_drv *drv = ctx;
+
+	wpa_printf(MSG_INFO, "mt76: lease %s/%s gateway %s dns %s", ip, mask, gw, dns);
+	if (drv->netif && drv->netif->ops->configure)
+		drv->netif->ops->configure(drv->netif, ip, mask, gw);
+}
+
 static void drv_set_link(struct mt76_drv *drv, bool up)
 {
 	if (drv->link_up == up || !drv->netif)
 		return;
 	drv->link_up = up;
 	drv->netif->ops->set_link(drv->netif, up);
+	if (drv->dhcp) {
+		if (up)
+			dhcp_start(drv->dhcp, drv_now_ms(drv));
+		else
+			dhcp_stop(drv->dhcp);
+	}
 	drv_kick(drv);
 }
 
@@ -432,6 +462,8 @@ static void cb_ethernet(void *ctx, const u8 *frame, size_t len)
 {
 	struct mt76_drv *drv = ctx;
 
+	if (drv->dhcp && dhcp_input(drv->dhcp, frame, len))
+		return;
 	if (drv->netif)
 		drv->netif->ops->input(drv->netif, frame, len);
 }
@@ -630,6 +662,9 @@ static int drv_set_param(void *priv, const char *param)
 		return 0;
 	drv->netif = netif_create(drv->netif_kind, drv->mac, drv_netif_log,
 				  err, sizeof(err));
+	drv->dhcp = dhcp_new(drv->mac, drv_dhcp_tx, drv_dhcp_bound, drv);
+	if (drv->dhcp && drv->link_up)
+		dhcp_start(drv->dhcp, drv_now_ms(drv));
 	if (!drv->netif) {
 		wpa_printf(MSG_ERROR, "mt76: network backend: %s", err);
 		mt76_daemon_set_exit_reason(MT76_EXIT_CONFIG);

@@ -36,6 +36,9 @@ struct netif_ops {
 	/* A received frame for the host. */
 	void (*input)(struct netif *n, const uint8_t *frame, size_t len);
 	void (*set_link)(struct netif *n, bool up);
+	/* Optional: give the interface an address (DHCP in the daemon). */
+	void (*configure)(struct netif *n, const char *addr, const char *mask,
+			  const char *gw);
 	/* Optional timers; returns the next deadline in ms, or 0. */
 	uint64_t (*tick)(struct netif *n, uint64_t now_ms, netif_tx_cb tx,
 			 void *ctx);
