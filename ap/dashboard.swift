@@ -82,7 +82,9 @@ final class DashboardModel: ObservableObject {
         Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.reload() }
         /* Like the macOS menu: the list stays fresh while it is open. */
         let rescan = Timer(timeInterval: 12, repeats: true) { [weak self] _ in
-            guard let self, self.menuOpen else { return }
+            /* A scan takes the radio off its channel: connected, only
+               the one made when the menu opens. */
+            guard let self, self.menuOpen, self.connectedSSID == nil else { return }
             self.scan()
         }
         RunLoop.main.add(rescan, forMode: .common)
