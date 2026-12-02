@@ -108,6 +108,8 @@ static void transmit(struct dhcp_client *c, uint8_t type, uint32_t requested)
 	uint8_t buf[14 + 20 + 8 + 300];
 	size_t len = build(c, buf, type, requested);
 
+	fprintf(stderr, "mt76: dhcp %s sent (xid 0x%08x)\n",
+		type == DHCPDISCOVER ? "discover" : "request", c->xid);
 	if (c->tx)
 		c->tx(c->ctx, buf, len);
 }
@@ -244,6 +246,8 @@ bool dhcp_input(struct dhcp_client *c, const uint8_t *frame, size_t len)
 		to_dotted(c->mask, mask, sizeof(mask));
 		to_dotted(c->gw, gw, sizeof(gw));
 		to_dotted(c->dns, dns, sizeof(dns));
+		fprintf(stderr, "mt76: dhcp lease %s/%s gw %s dns %s\n",
+			addr, mask, gw, dns);
 		if (c->bound)
 			c->bound(c->ctx, addr, mask, gw, dns);
 		return true;
