@@ -144,6 +144,20 @@ sous-trames A-MPDU par numéro de séquence, avec une fenêtre de 16 trames et u
 délai de 100 ms avant de sauter une trame manquante. Le matériel est prévenu par
 `mt_dev_set_rx_ba()`. Non testé en charge.
 
+## Routage
+
+`scripts/route.sh` (installé par le paquet) :
+
+```sh
+scripts/route.sh status                 # sortie par défaut, interfaces, règles NAT
+sudo scripts/route.sh nat 192.168.77.0/24 utun5
+sudo scripts/route.sh default utun5
+sudo scripts/route.sh clear
+```
+
+La fenêtre a un bouton « État du routage » qui affiche le résultat de `status`.
+C'est la brique de base pour la table entrée → sortie du superviseur multi-clés.
+
 ## Ce qui n'est pas fait ici
 
 - Le trafic de groupe est copié et chiffré pour chaque client (une émission avec

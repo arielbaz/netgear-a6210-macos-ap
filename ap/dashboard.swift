@@ -606,6 +606,23 @@ final class DashboardModel: ObservableObject {
         return names.filter { $0.hasSuffix(".dylib") }.sorted()
     }
 
+    /// Where the routing helper script lives: the root service or the tree.
+    var routeScript: String? {
+        for base in [helper, root] {
+            let path = base + "/scripts/route.sh"
+            if FileManager.default.isExecutableFile(atPath: path) { return path }
+        }
+        return nil
+    }
+
+    func routeStatus() {
+        guard let script = routeScript else {
+            message = "Le script de routage n'est pas installé (réinstalle le paquet)."
+            return
+        }
+        message = run(script, ["status"]).prefix(600).description
+    }
+
     func openClientLog() {
         let path = helped ? "/var/log/a6210-card.log" : "/var/log/mt76-client.log"
         NSWorkspace.shared.open([URL(fileURLWithPath: path)],
@@ -711,6 +728,16 @@ struct Dashboard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(6)
                 }
+            }
+
+            GroupBox("Routage") {
+                HStack {
+                    Button("État du routage") { model.routeStatus() }
+                    Spacer()
+                    Text("sortie par défaut : " + (model.defaultIface.isEmpty ? "aucune" : model.defaultIface))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(6)
             }
 
             GroupBox("Clés et réseau") {

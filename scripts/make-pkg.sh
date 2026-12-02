@@ -42,12 +42,12 @@ codesign -s - -f "$APP"
 cp ap/ctl.sh ap/start.sh ap/reset.sh ap/install-helper.sh "$PAYLOAD/ap/"
 cp build/ap/hostapd build/ap/hostapd_cli "$PAYLOAD/build/ap/"
 cp build/mt76wland build/mt76cli "$PAYLOAD/build/"
-cp scripts/mt76-up.sh "$PAYLOAD/scripts/mt76-up.sh"
+cp scripts/mt76-up.sh scripts/route.sh "$PAYLOAD/scripts/"
 for lib in $(otool -L build/ap/hostapd | awk 'NR>1 && $1 !~ /^\/(usr\/lib|System)\// {print $1}'); do
 	cp "$lib" "$PAYLOAD/build/ap/$(basename "$lib")"
 done
 cp firmware/*.bin "$PAYLOAD/firmware/"
-chmod 755 "$PAYLOAD/ap/"*.sh "$PAYLOAD/scripts/mt76-up.sh" \
+chmod 755 "$PAYLOAD/ap/"*.sh "$PAYLOAD/scripts/"*.sh \
 	"$PAYLOAD/build/ap/hostapd" "$PAYLOAD/build/ap/hostapd_cli" \
 	"$PAYLOAD/build/mt76wland" "$PAYLOAD/build/mt76cli"
 
