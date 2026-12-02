@@ -40,7 +40,7 @@ struct netif_utun {
 	uint8_t mac[6];
 	uint32_t my_ip, gw_ip;
 	uint8_t gw_mac[6];
-	bool have_gw;
+	bool have_gw, default_route;
 	uint64_t last_arp;
 	/* ARP replies and requests wait here until the next tick has a callback */
 	struct { uint16_t len; uint8_t f[64]; } out[ARP_QUEUE];
@@ -167,10 +167,33 @@ static int utun_open(char *name, size_t len)
 	return fd;
 }
 
+/* Runs route(8): the default route through the card, when asked. */
+static void utun_route(struct netif_utun *u, bool add)
+{
+	const char *argv[7] = { "/sbin/route", "-n", add ? "add" : "delete",
+				"-net", "default", "-interface", u->ifname };
+	posix_spawn_file_actions_t actions;
+	pid_t pid;
+	int status = -1;
+
+	posix_spawn_file_actions_init(&actions);
+	if (posix_spawn(&pid, argv[0], &actions, NULL, (char *const *) argv, environ)) {
+		posix_spawn_file_actions_destroy(&actions);
+		return;
+	}
+	posix_spawn_file_actions_destroy(&actions);
+	while (waitpid(pid, &status, 0) < 0 && errno == EINTR)
+		;
+	if (WIFEXITED(status) && WEXITSTATUS(status))
+		say(u, "route %s default via %s failed", add ? "add" : "delete", u->ifname);
+}
+
 static void utun_destroy(struct netif *n)
 {
 	struct netif_utun *u = (struct netif_utun *) n;
 
+	if (u->default_route)
+		utun_route(u, false);
 	if (u->fd >= 0)
 		close(u->fd);
 	free(u);
@@ -274,6 +297,11 @@ static void utun_configure(struct netif *n, const char *addr, const char *mask,
 		say(u, "cannot set %s to %s", u->ifname, addr);
 	else
 		say(u, "%s is now %s (gateway %s)", u->ifname, addr, gw);
+	if (!u->default_route && getenv("MT76_ROUTE_DEFAULT") &&
+	    !strcmp(getenv("MT76_ROUTE_DEFAULT"), "1")) {
+		utun_route(u, true);
+		u->default_route = true;
+	}
 	(void) argv;
 }
 

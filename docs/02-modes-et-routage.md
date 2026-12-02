@@ -107,8 +107,10 @@ adresses et le bouton Démarrer/Arrêter.
 Depuis 0.2.0, le démon de carte fait aussi un **client DHCP** : une fois associé,
 il demande un bail au point d'accès (`daemon/wpa/dhcp_client.c`), puis configure
 l'interface avec l'adresse, le masque et la passerelle reçus. Le routeur par
-défaut n'est pas modifié : à toi de router le trafic vers l'interface, ou
-d'utiliser la table de routage prévue en M4.
+défaut n'est **pas** modifié par défaut. Pour faire passer tout le trafic par la
+carte, lance le démon avec `MT76_ROUTE_DEFAULT=1` : il ajoute la route par défaut
+via l'interface et la retire à l'arrêt. À n'utiliser que si le réseau visé a bien
+Internet, sinon le Mac le perd.
 
 Limites : c'est une interface de type « tunnel », pas une carte Wi-Fi (pas de
 menu Wi-Fi, pas de scan) ; les adresses sont à fournir ; le chemin ARP/utun n'est

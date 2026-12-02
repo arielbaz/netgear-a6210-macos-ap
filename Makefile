@@ -138,8 +138,10 @@ test:
 	@mkdir -p $(BUILD)/tests
 	$(CC) $(TEST_FLAGS) tests/test_units.c $(WLAN_SRC) tests/fake_dev.c -o $(BUILD)/tests/test_units
 	$(CC) $(TEST_FLAGS) tests/test_wlan.c $(WLAN_SRC) tests/fake_dev.c -o $(BUILD)/tests/test_wlan
+	$(CC) $(TEST_FLAGS) -Idaemon/wpa tests/test_dhcp.c daemon/wpa/dhcp_client.c -o $(BUILD)/tests/test_dhcp
 	$(BUILD)/tests/test_units
 	$(BUILD)/tests/test_wlan
+	$(BUILD)/tests/test_dhcp
 
 clean:
 	rm -rf $(BUILD)
