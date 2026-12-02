@@ -664,7 +664,9 @@ static int drv_set_param(void *priv, const char *param)
 		return 0;
 	drv->netif = netif_create(drv->netif_kind, drv->mac, drv_netif_log,
 				  err, sizeof(err));
-	drv->dhcp = dhcp_new(drv->mac, drv_dhcp_tx, drv_dhcp_bound, drv);
+	/* An Ethernet interface gets its address from macOS, not from us. */
+	if (drv->netif && drv->netif->ops->configure)
+		drv->dhcp = dhcp_new(drv->mac, drv_dhcp_tx, drv_dhcp_bound, drv);
 	if (drv->dhcp && drv->link_up)
 		dhcp_start(drv->dhcp, drv_now_ms(drv));
 	if (!drv->netif) {

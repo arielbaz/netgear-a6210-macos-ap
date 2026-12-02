@@ -48,6 +48,19 @@ fonctions libres), déplacer l'implémentation MT7612U derrière cette table,
 - **Interface graphique** : un onglet par clé, une page « Routage » avec les
   flèches entrée/sortie, et l'état par clé.
 
+### Choisir une clé précise
+
+`MT76_USB_LOCATION` (le `locationID` du registre USB, en `0x…` ou en décimal) désigne
+la clé à ouvrir. Sans la variable, la première clé reconnue est prise.
+
+```sh
+ioreg -p IOUSB -l -w0 | grep -E '"USB Product Name"|"locationID"'
+MT76_USB_LOCATION=0x00230000 build/mt76probe
+```
+
+L'emplacement dépend du port : il change si la clé est branchée ailleurs. Le
+fonctionnement à plusieurs clés en même temps n'est **pas testé**.
+
 ## Ordre de mise en œuvre proposé
 
 | Étape | Contenu | Effort |

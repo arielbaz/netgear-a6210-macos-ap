@@ -7,6 +7,7 @@
 #import <IOUSBHost/IOUSBHost.h>
 #include <errno.h>
 #include <stdatomic.h>
+#include <stdlib.h>
 
 #include "mt_usb.h"
 
@@ -100,12 +101,47 @@ static long registry_number(io_service_t s, CFStringRef key)
 	return v;
 }
 
-// Returns a retained io_service_t for the first supported adapter, or 0.
+// MT76_USB_LOCATION (the registry locationID, 0x... or decimal) picks one
+// adapter among several. Returns -1 when unset, -2 when it is not a number.
+static long wanted_location(void)
+{
+	const char *s = getenv("MT76_USB_LOCATION");
+	char *end = NULL;
+
+	if (!s || !*s)
+		return -1;
+	errno = 0;
+	unsigned long v = strtoul(s, &end, 0);
+	if (errno || *end || *s == '-' || v > UINT32_MAX)
+		return -2;
+	return (long)v;
+}
+
+static void no_adapter(char *err, size_t errlen)
+{
+	const char *s = getenv("MT76_USB_LOCATION");
+	long want = wanted_location();
+
+	if (want == -2)
+		snprintf(err, errlen, "MT76_USB_LOCATION is not a number: %s", s);
+	else if (want >= 0)
+		snprintf(err, errlen,
+			 "no supported MT76x2U adapter at USB location %s", s);
+	else
+		snprintf(err, errlen,
+			 "no supported MT76x2U adapter is plugged in");
+}
+
+// Returns a retained io_service_t for the first supported adapter (or the one
+// at MT76_USB_LOCATION), or 0.
 static io_service_t find_device(const char **name)
 {
 	io_iterator_t it = 0;
 	io_service_t s, found = 0;
+	long want = wanted_location();
 
+	if (want == -2)
+		return 0;
 	if (IOServiceGetMatchingServices(kIOMainPortDefault,
 					 IOServiceMatching("IOUSBHostDevice"),
 					 &it) != KERN_SUCCESS)
@@ -114,8 +150,10 @@ static io_service_t find_device(const char **name)
 	while ((s = IOIteratorNext(it))) {
 		long vid = registry_number(s, CFSTR("idVendor"));
 		long pid = registry_number(s, CFSTR("idProduct"));
+		bool here = want < 0 ||
+			    registry_number(s, CFSTR("locationID")) == want;
 
-		for (size_t i = 0; !found &&
+		for (size_t i = 0; here && !found &&
 		     i < sizeof(device_table) / sizeof(device_table[0]); i++) {
 			if (vid == device_table[i].vid &&
 			    pid == device_table[i].pid) {
@@ -212,8 +250,7 @@ static int reset_device(char *err, size_t errlen)
 	uint64_t old_id;
 
 	if (!dev) {
-		snprintf(err, errlen,
-			 "no supported MT76x2U adapter is plugged in");
+		no_adapter(err, errlen);
 		return -ENODEV;
 	}
 	old_id = entry_id(dev);
@@ -273,8 +310,7 @@ int mt_usb_open(mt_usb **out, char *err, size_t errlen)
 		NSError *e = nil;
 
 		if (!dev) {
-			snprintf(err, errlen,
-				 "no supported MT76x2U adapter is plugged in");
+			no_adapter(err, errlen);
 			return -ENODEV;
 		}
 
@@ -307,9 +343,10 @@ int mt_usb_open(mt_usb **out, char *err, size_t errlen)
 
 		u->speed_mbps = speed > 0 ? (int)(speed / 1000000) : 0;
 		snprintf(u->description, sizeof(u->description),
-			 "%04lx:%04lx %s",
+			 "%04lx:%04lx %s (USB location 0x%08lx)",
 			 registry_number(dev, CFSTR("idVendor")),
-			 registry_number(dev, CFSTR("idProduct")), name);
+			 registry_number(dev, CFSTR("idProduct")), name,
+			 registry_number(dev, CFSTR("locationID")));
 		u->queue = dispatch_queue_create("mt76.usb", DISPATCH_QUEUE_SERIAL);
 
 		mt_usb *weak = u;

@@ -18,8 +18,6 @@ public:
 	virtual void free() override;
 	virtual kern_return_t Start(IOService *provider) override;
 	virtual kern_return_t Stop(IOService *provider) override;
-	virtual kern_return_t NewUserClient(uint32_t type,
-		IOUserClient **userClient) override;
 
 	/* The user client's requests */
 	kern_return_t CreateInterface(const uint8_t *mac) LOCALONLY;

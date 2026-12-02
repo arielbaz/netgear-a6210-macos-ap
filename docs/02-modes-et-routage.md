@@ -93,9 +93,9 @@ Journaux : `/var/log/a6210-ap.log`, `/var/log/a6210-helper.log`.
 ## La carte réseau visible dans Réglages Réseau
 
 Le mode « Carte Wi-Fi » de l'application crée une **vraie interface IP** `utunN`
-(sans extension système, donc sans panic) : macOS la liste dans
-Réglages > Réseau comme un service réseau, utilisable par les applications et
-par Partage Internet.
+(sans extension système, donc sans panic), utilisable par les applications.
+macOS **ne la liste pas** dans Réglages > Réseau (vérifié avec
+`networksetup -listallnetworkservices`).
 
 ```sh
 MT76_UTUN_ADDR=10.0.0.2 MT76_UTUN_GW=10.0.0.1 sudo -E scripts/mt76-up.sh --netif utun
@@ -176,6 +176,12 @@ C'est la brique de base pour la table entrée → sortie du superviseur multi-cl
   veille est imparfaite au-delà du premier client.
 
 ## Intégration macOS : Réglages Réseau et Partage Internet
+
+> **Mise à jour du 2026-12-02** : l'extension réécrite (`MT76Control` + instance
+> Ethernet, version 11) crée une carte `enX` listée dans Réglages Réseau ; DHCP,
+> ping et HTTP vérifiés sur un Mac, en signature de développement. Le paquet ne la
+> contient pas. Le Partage Internet n'est pas testé. La suite décrit l'état
+> antérieur.
 
 C'est le second volet de cette partie : faire utiliser la clé par macOS lui-même.
 

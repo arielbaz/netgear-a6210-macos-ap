@@ -41,7 +41,7 @@ codesign -s - -f "$APP"
 cp ap/ctl.sh ap/start.sh ap/reset.sh ap/install-helper.sh ap/uninstall.sh "$PAYLOAD/ap/"
 cp build/ap/hostapd build/ap/hostapd_cli "$PAYLOAD/build/ap/"
 cp build/mt76wland build/mt76cli "$PAYLOAD/build/"
-cp scripts/mt76-up.sh scripts/route.sh "$PAYLOAD/scripts/"
+cp scripts/mt76-up.sh scripts/name-interface.sh scripts/route.sh "$PAYLOAD/scripts/"
 for lib in $(otool -L build/ap/hostapd | awk 'NR>1 && $1 !~ /^\/(usr\/lib|System)\// {print $1}'); do
 	cp "$lib" "$PAYLOAD/build/ap/$(basename "$lib")"
 done

@@ -11,8 +11,8 @@
 
 #include <stdint.h>
 
-#define MT76_DEXT_SERVICE	"MT76Ethernet"
-#define MT76_DEXT_ABI_VERSION	1u
+#define MT76_DEXT_SERVICE	"MT76Control"
+#define MT76_DEXT_ABI_VERSION	2u
 #define MT76_SHARED_MAGIC	0x4d543736u	/* "MT76" */
 
 /* External methods of the user client */

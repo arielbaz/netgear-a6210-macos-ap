@@ -22,15 +22,14 @@
 	<string>Provides the network interface for the MT76 USB Wi-Fi daemon.</string>
 	<key>IOKitPersonalities</key>
 	<dict>
-		<key>MT76Ethernet</key>
+		<key>MT76Control</key>
 		<dict>
 			<key>CFBundleIdentifier</key>
 			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
-			<!-- Both are required for a NetworkingDriverKit controller. -->
 			<key>CFBundleIdentifierKernel</key>
-			<string>com.apple.iokit.IOSkywalkFamily</string>
+			<string>com.apple.kpi.iokit</string>
 			<key>IOClass</key>
-			<string>IOUserNetworkEthernet</string>
+			<string>IOUserService</string>
 			<key>IOProviderClass</key>
 			<string>IOUserResources</string>
 			<key>IOResourceMatch</key>
@@ -38,7 +37,7 @@
 			<key>IOMatchCategory</key>
 			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 			<key>IOUserClass</key>
-			<string>MT76Ethernet</string>
+			<string>MT76Control</string>
 			<key>IOUserServerName</key>
 			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 			<key>UserClientProperties</key>
@@ -47,6 +46,16 @@
 				<string>IOUserUserClient</string>
 				<key>IOUserClass</key>
 				<string>MT76EthernetClient</string>
+			</dict>
+			<!-- Created by MT76Control on request, never matched. -->
+			<key>EthernetProperties</key>
+			<dict>
+				<key>CFBundleIdentifierKernel</key>
+				<string>com.apple.iokit.IOSkywalkFamily</string>
+				<key>IOClass</key>
+				<string>IOUserNetworkEthernet</string>
+				<key>IOUserClass</key>
+				<string>MT76Ethernet</string>
 			</dict>
 		</dict>
 	</dict>

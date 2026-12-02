@@ -1,0 +1,28 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/*
+ * The service the daemon opens. NetworkingDriverKit controllers refuse user
+ * clients, so this object takes them and creates the Ethernet interface below
+ * itself, only when a daemon asks: nothing is published at boot.
+ */
+#ifndef MT76Control_h
+#define MT76Control_h
+
+#include <Availability.h>
+#include <DriverKit/IOService.iig>
+#include <DriverKit/IOUserClient.iig>
+
+class MT76Control : public IOService
+{
+public:
+	virtual bool init() override;
+	virtual void free() override;
+	virtual kern_return_t Start(IOService *provider) override;
+	virtual kern_return_t Stop(IOService *provider) override;
+	virtual kern_return_t NewUserClient(uint32_t type,
+		IOUserClient **userClient) override;
+
+	kern_return_t CreateInterface(const uint8_t *mac) LOCALONLY;
+	IOService *Ethernet() LOCALONLY;
+};
+
+#endif

@@ -10,6 +10,7 @@
  * gateway's MAC learned by ARP, and ARP replies for our own address.
  */
 #include <errno.h>
+#include <fcntl.h>
 #include <arpa/inet.h>
 #include <net/if.h>
 #include <net/if_utun.h>
@@ -161,6 +162,11 @@ static int utun_open(char *name, size_t len)
 	addr.sc_unit = unit;
 	if (connect(fd, (struct sockaddr *) &addr, sizeof(addr)) ||
 	    getsockopt(fd, SYSPROTO_CONTROL, UTUN_OPT_IFNAME, name, &slen)) {
+		close(fd);
+		return -1;
+	}
+	/* utun_read() drains until EAGAIN: a blocking read would stop the daemon. */
+	if (fcntl(fd, F_SETFL, O_NONBLOCK)) {
 		close(fd);
 		return -1;
 	}

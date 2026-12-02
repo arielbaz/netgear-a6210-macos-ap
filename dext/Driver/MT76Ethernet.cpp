@@ -5,7 +5,6 @@
 #include <string.h>
 
 #include "MT76Ethernet.h"
-#include "MT76EthernetClient.h"
 #include "mt76_dext_abi.h"
 
 #define LOG(fmt, ...) os_log(OS_LOG_DEFAULT, "MT76Ethernet: " fmt, ##__VA_ARGS__)
@@ -263,8 +262,7 @@ kern_return_t IMPL(MT76Ethernet, Start)
 	ivars->shared->magic = MT76_SHARED_MAGIC;
 	ivars->shared->version = MT76_DEXT_ABI_VERSION;
 
-	/* The interface appears once the daemon supplies the MAC address. */
-	ret = RegisterService();
+	/* Published by CreateInterface, once the daemon supplies the address. */
 	LOG("started: 0x%x", ret);
 	return ret;
 }
@@ -273,25 +271,6 @@ kern_return_t IMPL(MT76Ethernet, Stop)
 {
 	ClientClosed();
 	return Stop(provider, SUPERDISPATCH);
-}
-
-kern_return_t IMPL(MT76Ethernet, NewUserClient)
-{
-	IOService *service = nullptr;
-	kern_return_t ret;
-
-	if (type != 0)
-		return kIOReturnBadArgument;
-	ret = Create(this, "UserClientProperties", &service);
-	LOG("user client: type %u, Create 0x%x, service %p", type, ret, service);
-	if (ret != kIOReturnSuccess)
-		return ret;
-	*userClient = OSDynamicCast(IOUserClient, service);
-	if (!*userClient) {
-		service->release();
-		return kIOReturnError;
-	}
-	return kIOReturnSuccess;
 }
 
 kern_return_t MT76Ethernet::CreateInterface(const uint8_t *mac)
@@ -347,8 +326,12 @@ kern_return_t MT76Ethernet::CreateInterface(const uint8_t *mac)
 		LOG("cannot register the interface: 0x%x", ret);
 		return ret;
 	}
+	/* The network stack attaches when the registered service is published. */
+	ret = RegisterService();
+	LOG("Ethernet interface registered, published: 0x%x", ret);
+	if (ret != kIOReturnSuccess)
+		return ret;
 	ivars->registered = true;
-	LOG("Ethernet interface registered");
 	return kIOReturnSuccess;
 }
 

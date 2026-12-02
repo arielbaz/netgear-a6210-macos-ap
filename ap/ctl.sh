@@ -31,11 +31,14 @@ card)
 	pkill -9 -x hostapd || true
 	pkill -9 -f scripts/mt76-up.sh || true
 	pkill -9 -x mt76wland || true
-	: "${MT76_UTUN_ADDR:=10.0.0.2}" "${MT76_UTUN_GW:=10.0.0.1}"
-	export MT76_UTUN_ADDR MT76_UTUN_GW
-	MT76_ROUTE_DEFAULT=$(get route)
-	[ "$MT76_ROUTE_DEFAULT" = 1 ] || MT76_ROUTE_DEFAULT=0
-	export MT76_ROUTE_DEFAULT
-	./scripts/mt76-up.sh --netif utun > /var/log/a6210-card.log 2>&1 < /dev/null & ;;
+	# The Ethernet interface of the driver extension, listed in System Settings >
+	# Network. Without the extension, the utun tunnel (not listed there).
+	if [ "$(ioreg -l -w0 | grep -c '"IOUserClass" = "MT76Control"')" -gt 0 ]; then
+		./scripts/mt76-up.sh --netif dext > /var/log/a6210-card.log 2>&1 < /dev/null &
+		./scripts/name-interface.sh >> /var/log/a6210-helper.log 2>&1 < /dev/null &
+	else
+		MT76_UTUN_ADDR=10.0.0.2 MT76_UTUN_GW=10.0.0.1 MT76_ROUTE_DEFAULT=0 \
+			./scripts/mt76-up.sh --netif utun > /var/log/a6210-card.log 2>&1 < /dev/null &
+	fi ;;
 cardstop) pkill -9 -f scripts/mt76-up.sh || true; pkill -9 -x mt76wland || true ;;
 esac

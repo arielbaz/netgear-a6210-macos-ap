@@ -2,12 +2,13 @@
 #include <DriverKit/DriverKit.h>
 #include <DriverKit/OSData.h>
 
+#include "MT76Control.h"
 #include "MT76Ethernet.h"
 #include "MT76EthernetClient.h"
 #include "mt76_dext_abi.h"
 
 struct MT76EthernetClient_IVars {
-	MT76Ethernet *driver;
+	MT76Control *control;
 };
 
 bool MT76EthernetClient::init()
@@ -24,24 +25,32 @@ void MT76EthernetClient::free()
 	super::free();
 }
 
+MT76Ethernet *MT76EthernetClient::ethernet()
+{
+	return OSDynamicCast(MT76Ethernet, ivars->control->Ethernet());
+}
+
 kern_return_t IMPL(MT76EthernetClient, Start)
 {
 	kern_return_t ret = Start(provider, SUPERDISPATCH);
 
 	if (ret != kIOReturnSuccess)
 		return ret;
-	ivars->driver = OSDynamicCast(MT76Ethernet, provider);
-	if (!ivars->driver)
+	ivars->control = OSDynamicCast(MT76Control, provider);
+	if (!ivars->control)
 		return kIOReturnBadArgument;
 	return kIOReturnSuccess;
 }
 
 kern_return_t IMPL(MT76EthernetClient, Stop)
 {
-	if (ivars->driver) {
+	if (ivars->control) {
 		/* The daemon is gone, so the link is too. */
-		ivars->driver->ClientClosed();
-		ivars->driver = nullptr;
+		MT76Ethernet *e = ethernet();
+
+		if (e)
+			e->ClientClosed();
+		ivars->control = nullptr;
 	}
 	return Stop(provider, SUPERDISPATCH);
 }
@@ -51,27 +60,32 @@ kern_return_t MT76EthernetClient::ExternalMethod(uint64_t selector,
 	const IOUserClientMethodDispatch *dispatch, OSObject *target,
 	void *reference)
 {
-	if (!ivars->driver)
+	if (!ivars->control)
 		return kIOReturnNotAttached;
+	MT76Ethernet *driver = ethernet();
+
+	/* Everything but creation needs the interface to exist. */
+	if (!driver && selector != kMT76SelectorCreate)
+		return kIOReturnNotReady;
 	switch (selector) {
 	case kMT76SelectorCreate: {
 		if (!a->structureInput ||
 		    a->structureInput->getLength() != 6)
 			return kIOReturnBadArgument;
-		return ivars->driver->CreateInterface(
+		return ivars->control->CreateInterface(
 			static_cast<const uint8_t *>(
 				a->structureInput->getBytesNoCopy()));
 	}
 	case kMT76SelectorSetLink:
 		if (a->scalarInputCount != 1)
 			return kIOReturnBadArgument;
-		return ivars->driver->SetLink(a->scalarInput[0] != 0);
+		return driver->SetLink(a->scalarInput[0] != 0);
 	case kMT76SelectorArmTransmit:
 		if (!a->completion)
 			return kIOReturnBadArgument;
-		return ivars->driver->ArmTransmit(this, a->completion);
+		return driver->ArmTransmit(this, a->completion);
 	case kMT76SelectorKickReceive:
-		return ivars->driver->ReceiveKick();
+		return driver->ReceiveKick();
 	default:
 		return kIOReturnUnsupported;
 	}
@@ -79,7 +93,9 @@ kern_return_t MT76EthernetClient::ExternalMethod(uint64_t selector,
 
 kern_return_t IMPL(MT76EthernetClient, CopyClientMemoryForType)
 {
-	if (type != MT76_MEMORY_RINGS || !ivars->driver)
+	MT76Ethernet *driver = ivars->control ? ethernet() : nullptr;
+
+	if (type != MT76_MEMORY_RINGS || !driver)
 		return kIOReturnBadArgument;
-	return ivars->driver->CopyRings(memory);
+	return driver->CopyRings(memory);
 }

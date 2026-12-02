@@ -83,7 +83,7 @@ sudo "/Applications/Wi-Fi Repeater.app/Contents/Resources/payload/ap/uninstall.s
 | Menu: start/stop, name and password, WPS, client mode | written, **not yet tested** |
 | Client mode itself | upstream mt76-osx; not retested here |
 | Several AP clients, receive aggregation, 2.4 GHz switch | not done |
-| Entry in System Settings > Network (DriverKit) | not connected yet |
+| Entry in System Settings > Network (DriverKit) | Ethernet interface, tested on one Mac with development signing; not in the package |
 
 ## Adapters
 
@@ -204,12 +204,11 @@ use only channels allowed where you are.
 
 GPL-3.0-or-later, as mt76-osx. Components keep their own licenses (`LICENSES/`).
 
-## Network settings / Internet Sharing: not working
+## Network settings (DriverKit, experimental)
 
-The adapter does **not** appear in macOS Network settings or Internet Sharing.
-A DriverKit experiment (publishing the interface when the extension starts)
-crashed in a loop and caused a kernel panic on the test Mac. It was never
-committed here. Do not rely on the DriverKit extension of this fork; the access
-point does not need it.
-
-- 2.4 GHz option (channel 6, 20 MHz), switchable from the menu: **untested**. Reinstall the helper after updating.
+With the extension in `dext/` installed, client mode appears in Network settings
+as an **Ethernet** interface (not Wi-Fi); macOS handles DHCP. Tested on one Mac
+with a development-signed build: association, DHCP, ping and HTTP. The package
+does not include the extension; without it, client mode uses a `utun` tunnel that
+Network settings does not list. Internet Sharing is untested. An earlier
+experiment caused a kernel panic: back up before installing.

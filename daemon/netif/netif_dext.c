@@ -238,6 +238,13 @@ struct netif *netif_dext_create(const uint8_t mac[6], netif_log_cb log,
 			 "cannot open the driver extension (0x%08x)", kr);
 		goto fail;
 	}
+	kr = IOConnectCallStructMethod(d->connection, kMT76SelectorCreate,
+				       mac, 6, NULL, NULL);
+	if (kr != KERN_SUCCESS) {
+		snprintf(err, errlen,
+			 "cannot create the network interface (0x%08x)", kr);
+		goto fail;
+	}
 	kr = IOConnectMapMemory64(d->connection, MT76_MEMORY_RINGS,
 				  mach_task_self(), &d->address, &size,
 				  kIOMapAnywhere);
@@ -247,13 +254,6 @@ struct netif *netif_dext_create(const uint8_t mac[6], netif_log_cb log,
 	    d->shared->version != MT76_DEXT_ABI_VERSION) {
 		snprintf(err, errlen,
 			 "the driver extension is a different version");
-		goto fail;
-	}
-	kr = IOConnectCallStructMethod(d->connection, kMT76SelectorCreate,
-				       mac, 6, NULL, NULL);
-	if (kr != KERN_SUCCESS) {
-		snprintf(err, errlen,
-			 "cannot create the network interface (0x%08x)", kr);
 		goto fail;
 	}
 	if (pipe(d->pipe)) {
