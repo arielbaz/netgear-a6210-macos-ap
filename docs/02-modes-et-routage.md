@@ -35,6 +35,13 @@ mt_dev_tx / mt_dev_parse_rx           et ajoutent DHCP, NAT, feth/BPF, menu
   remonte les trames, le pilote de la partie 2 décide quoi en faire (hostapd,
   DHCP, relais Ethernet).
 
+## Vérifié sur matériel
+
+- 2,4 GHz : l'AP démarre en canal 6/HT20, émet ses beacons (`beacons ok, err 0`)
+  et voit les sondes des clients ; réception vérifiée par `mt76probe` (canaux 5-13).
+- 5 GHz : AP en canal 36/VHT80, beacons et clients ; réception vérifiée
+  (`mt76probe`, canaux 36 et 44).
+
 ## Mode point d'accès / répéteur
 
 C'est le mode principal : la clé diffuse un réseau, les appareils s'y connectent
