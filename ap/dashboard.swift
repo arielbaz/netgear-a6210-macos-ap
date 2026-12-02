@@ -3,16 +3,9 @@
 // The menu bar keeps only the essentials and opens this window.
 import SwiftUI
 import Combine
+import CoreImage.CIFilterBuiltins
 
-struct WifiNetwork: Identifiable {
-    let id = UUID()
-    var ssid: String
-    var bssid: String
-    var signal: Int
-    var secure: Bool
-}
-
-struct Client: Identifiable {
+struct Station: Identifiable {
     let id = UUID()
     var mac: String
     var signal: Int
@@ -27,17 +20,24 @@ final class DashboardModel: ObservableObject {
     @Published var ssid = ""
     @Published var band = "5 GHz"
     @Published var channel = "36"
-    @Published var clients: [Client] = []
+    @Published var clients: [Station] = []
     @Published var busy = false
     @Published var message: String?
     @Published var mode = (UserDefaults.standard.object(forKey: "mode") == nil)
         ? 1 : UserDefaults.standard.integer(forKey: "mode")	/* 0: AP, 1: card */
     @Published var clientRunning = false
-    @Published var networks: [WifiNetwork] = []
-    @Published var connectedSSID = ""
-    @Published var connectedBSSID = ""
-    @Published var connectingSSID = ""
-    private var attempt = 0
+    @Published var networks: [Network] = []
+    @Published var savedSSIDs: Set<Data> = []
+    @Published var connectedSSID: Data?
+    @Published var connectingSSID: Data?
+    /// The network whose password field is open.
+    @Published var joinTarget: Network.ID?
+    @Published var joinPassword = ""
+    @Published var showPassword = false
+    private var lastLink: String?
+    var menuOpen = false
+    /// Joining and leaving wait for the daemon: apart from scans and commands.
+    private let linkQueue = DispatchQueue(label: "a6210.link", qos: .userInitiated)
     @Published var scanning = false
     @Published var editSSID = ""
     @Published var editPassword = ""
@@ -74,11 +74,12 @@ final class DashboardModel: ObservableObject {
         ensureConf()
         reload()
         Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.reload() }
-        Timer.scheduledTimer(withTimeInterval: 12, repeats: true) { [weak self] _ in
-            guard let self, self.mode == 1, self.clientRunning, !self.scanning,
-                  self.connectedSSID.isEmpty else { return }
+        /* Like the macOS menu: the list stays fresh while it is open. */
+        let rescan = Timer(timeInterval: 12, repeats: true) { [weak self] _ in
+            guard let self, self.menuOpen else { return }
             self.scan()
         }
+        RunLoop.main.add(rescan, forMode: .common)
     }
 
     // MARK: - shell
@@ -164,18 +165,15 @@ final class DashboardModel: ObservableObject {
             let limit = self.conf("max_num_sta")
             let maxClients = limit.isEmpty ? "127" : limit
             let clients = self.readClients()
-            var connectedSSID = ""
-            var connectedBSSID = ""
-            if clientRunning {
-                let st = self.run(self.clientCLI, ["-p", self.clientCtrl, "-i", "mt76", "status"])
-                for line in st.components(separatedBy: "\n") {
-                    if line.hasPrefix("ssid=") { connectedSSID = String(line.dropFirst(5)) }
-                    else if line.hasPrefix("bssid=") { connectedBSSID = String(line.dropFirst(6)) }
+            var connectedSSID: Data?
+            var networks: [Network] = []
+            var saved: Set<Data> = []
+            if clientRunning, let daemon = try? Client() {
+                if let status = try? daemon.status(), status["wpa_state"] == "COMPLETED" {
+                    connectedSSID = status["ssid"].map { decodeSSID($0[...]) }
                 }
-                if !st.components(separatedBy: "\n").contains("wpa_state=COMPLETED") {
-                    connectedSSID = ""
-                    connectedBSSID = ""
-                }
+                networks = (try? daemon.scanResults()) ?? []
+                saved = Set(((try? daemon.savedNetworks()) ?? []).map(\.ssid))
             }
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
@@ -194,17 +192,43 @@ final class DashboardModel: ObservableObject {
                 }
                 self.clients = clients
                 self.connectedSSID = connectedSSID
-                self.connectedBSSID = connectedBSSID
-                if !connectedSSID.isEmpty && connectedSSID == self.connectingSSID {
-                    self.connectingSSID = ""
-                    self.message = nil
-                }
+                self.networks = networks
+                self.savedSSIDs = saved
+                self.journal(clientRunning: clientRunning, running: running, ssid: connectedSSID)
             }
         }
         DispatchQueue.global(qos: .userInitiated).async(execute: work)
     }
 
-    func readClients() -> [Client] {
+    static let journalURL = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Logs/A6210.log")
+
+    /// One line per change of state, kept across restarts; on a loss, the end
+    /// of the daemon's log, which the next start overwrites.
+    private func journal(clientRunning: Bool, running: Bool, ssid: Data?) {
+        let link = running ? "point d'accès actif" : !clientRunning ? "carte arrêtée"
+            : ssid.map { "connecté à " + String(decoding: $0, as: UTF8.self) } ?? "non connecté"
+        guard link != lastLink else { return }
+        var entry = "\(Date().formatted(.iso8601)) \(link)\n"
+        if lastLink?.hasPrefix("connecté") == true,
+           let log = try? String(contentsOfFile: "/var/log/a6210-card.log", encoding: .utf8) {
+            entry += log.split(separator: "\n").suffix(8).map { "    \($0)\n" }.joined()
+        }
+        lastLink = link
+        let old = (try? String(contentsOf: Self.journalURL, encoding: .utf8)) ?? ""
+        try? String((old + entry).suffix(60_000)).write(to: Self.journalURL, atomically: true, encoding: .utf8)
+    }
+
+    /// Changes mode; what was on is started again in the other one.
+    func switchMode() {
+        let wasOn = mode == 1 ? clientRunning : running
+        mode = mode == 1 ? 0 : 1
+        message = nil
+        guard wasOn else { return }
+        mode == 1 ? startClient() : start()
+    }
+
+    func readClients() -> [Station] {
         let candidates = [root + "/build/ap/status", helper + "/build/ap/status"]
         let newest = candidates.compactMap { path -> (Date, String)? in
             guard let text = try? String(contentsOfFile: path, encoding: .utf8) else { return nil }
@@ -212,7 +236,7 @@ final class DashboardModel: ObservableObject {
             return (date, text)
         }.max { $0.0 < $1.0 }
         guard let text = newest?.1 else { return [] }
-        var out: [Client] = []
+        var out: [Station] = []
         for line in text.components(separatedBy: "\n") {
             var mac = "", signal = 0, mcs = 0, ip: String? = nil, ps = false
             for field in line.components(separatedBy: " ") {
@@ -227,7 +251,7 @@ final class DashboardModel: ObservableObject {
                 default: break
                 }
             }
-            if !mac.isEmpty { out.append(Client(mac: mac, signal: signal, mcs: mcs, ip: ip, ps: ps)) }
+            if !mac.isEmpty { out.append(Station(mac: mac, signal: signal, mcs: mcs, ip: ip, ps: ps)) }
         }
         return out
     }
@@ -317,11 +341,26 @@ final class DashboardModel: ObservableObject {
         } else {
             _ = admin("/usr/bin/pkill -x hostapd; sleep 1; '\(root)/scripts/mt76-up.sh' --netif dext > /var/log/mt76-client.log 2>&1 < /dev/null &")
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
-            guard let self else { return }
-            self.busy = false
-            self.reload()
-            if !self.clientRunning { self.message = "La carte n'a pas démarré. Débranche puis rebranche la clé." }
+        awaitClient(remaining: 20)
+    }
+
+    /// Looks every second; switching from the access point takes a while.
+    private func awaitClient(remaining: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            self?.runOnBackground({ $0.run("/usr/bin/pgrep", ["-x", "mt76wland"]) }) { [weak self] pid in
+                guard let self else { return }
+                /* The first seconds may still see the daemon that is being replaced. */
+                if !pid.isEmpty && remaining <= 17 {
+                    self.busy = false
+                    self.reload()
+                } else if remaining > 0 {
+                    self.awaitClient(remaining: remaining - 1)
+                } else {
+                    self.busy = false
+                    self.message = "La carte n'a pas démarré. Débranche puis rebranche la clé."
+                    self.reload()
+                }
+            }
         }
     }
 
@@ -338,274 +377,536 @@ final class DashboardModel: ObservableObject {
         }
     }
 
-    var clientCLI: String {
-        let helperPath = helper + "/build/mt76cli"
-        if helped, FileManager.default.isExecutableFile(atPath: helperPath) { return helperPath }
-        return root + "/build/mt76cli"
-    }
-    var clientCtrl: String { "/var/run/mt76" }
-
-    func cli(_ args: [String]) -> String {
-        run(clientCLI, ["-p", clientCtrl, "-i", "mt76"] + args)
-    }
+    // MARK: - networks
 
     func scan() {
-        guard clientRunning else { message = "Démarre d'abord la carte."; return }
-        guard FileManager.default.isExecutableFile(atPath: clientCLI) else {
-            message = "L'outil de scan manque dans le service : réinstalle le paquet."
-            return
-        }
+        guard clientRunning, !busy, !scanning, connectingSSID == nil else { return }
         scanning = true
-        message = nil
-        runOnBackground({ $0.cli(["scan"]) }) { [weak self] started in
+        runOnBackground({ _ in
+            do {
+                _ = try Client().scan()
+                return ""
+            } catch {
+                return "\(error)"
+            }
+        }) { [weak self] failure in
             guard let self else { return }
-            if started.contains("Failed to connect") || started.contains("FAIL") {
-                self.scanning = false
-                self.message = "La carte ne répond pas : " + started
-            } else {
-                self.pollScan(remaining: 14)
-            }
-        }
-    }
-
-    /// A full scan walks every channel: 4 s was often too short, so poll until
-    /// something shows up or the budget runs out.
-    func pollScan(remaining: Int) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
-            guard let self else { return }
-            self.runOnBackground({ $0.cli(["scan_results"]) }) { [weak self] out in
-                guard let self else { return }
-                let found = self.parseScan(out)
-                if !found.isEmpty || remaining <= 2 {
-                    self.scanning = false
-                    var seen = Set<String>()
-                    self.networks = found.sorted { $0.signal > $1.signal }
-                        .filter { seen.insert($0.ssid).inserted }
-                    if found.isEmpty { self.message = "Aucun réseau vu (carte connectée à un réseau ?)." }
-                } else {
-                    self.pollScan(remaining: remaining - 2)
-                }
-            }
-        }
-    }
-
-    func parseScan(_ out: String) -> [WifiNetwork] {
-        var found: [WifiNetwork] = []
-        for line in out.components(separatedBy: "\n").dropFirst() {
-            let parts = line.components(separatedBy: "\t")
-            guard parts.count >= 5, !parts[0].isEmpty else { continue }
-            let ssid = parts[4]
-            if ssid.isEmpty || ssid.contains("\\x00") { continue }
-            let flags = parts[3]
-            found.append(WifiNetwork(ssid: ssid, bssid: parts[0],
-                                     signal: Int(parts[2]) ?? 0,
-                                     secure: flags.contains("WPA")))
-        }
-        return found
-    }
-
-    // The join dialog is a SwiftUI alert, not an AppKit one.
-    @Published var joinTarget: WifiNetwork?
-    @Published var joinPassword = ""
-
-    var joinVisible: Binding<Bool> {
-        Binding(get: { self.joinTarget != nil },
-                set: { if !$0 { self.joinTarget = nil } })
-    }
-
-    func beginJoin(_ network: WifiNetwork) {
-        joinPassword = ""
-        joinTarget = network
-    }
-
-    func confirmJoin() {
-        guard let network = joinTarget else { return }
-        if network.secure && joinPassword.count < 8 {
-            message = "Mot de passe trop court (8 caractères minimum)."
-            return
-        }
-        joinTarget = nil
-        join(network, password: network.secure ? joinPassword : "")
-    }
-
-    func cancelJoin() {
-        joinTarget = nil
-    }
-
-    func join(_ network: WifiNetwork, password: String) {
-        guard clientRunning else { return }
-        attempt += 1
-        connectingSSID = network.ssid
-        connectedSSID = ""
-        connectedBSSID = ""
-        message = nil
-        runOnBackground({ model in
-            /* One network at a time: older entries would compete with it. */
-            _ = model.cli(["remove_network", "all"])
-            let id = model.cli(["add_network"]).components(separatedBy: "\n").last ?? ""
-            guard Int(id) != nil else { return "refused" }
-            var settings = [["ssid", "\"\(network.ssid)\""]]
-            settings.append(password.isEmpty ? ["key_mgmt", "NONE"] : ["psk", "\"\(password)\""])
-            for pair in settings where model.cli(["set_network", id] + pair) != "OK" { return "refused" }
-            guard model.cli(["select_network", id]) == "OK" else { return "refused" }
-            _ = model.cli(["save_config"])
-            return "ok"
-        }) { [weak self] result in
-            guard let self else { return }
-            if result != "ok" {
-                self.connectingSSID = ""
-                self.message = "La carte refuse ce réseau."
-            } else {
-                self.followJoin(self.attempt, remaining: 20)
-            }
-        }
-    }
-
-    /// Refreshes every second until the association completes or times out.
-    private func followJoin(_ id: Int, remaining: Int) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
-            guard let self, id == self.attempt, !self.connectingSSID.isEmpty else { return }
-            if remaining == 0 {
-                self.message = "Échec de la connexion à \(self.connectingSSID) : vérifie le mot de passe."
-                self.connectingSSID = ""
-                return
-            }
+            self.scanning = false
+            if !failure.isEmpty { self.message = "Recherche impossible : " + failure }
             self.reload()
-            self.followJoin(id, remaining: remaining - 1)
+        }
+    }
+
+    /// A click on a row; on the current network it disconnects.
+    func choose(_ network: Network) {
+        guard connectingSSID == nil else { return }
+        message = nil
+        joinPassword = ""
+        if network.ssid == connectedSSID {
+            joinTarget = nil
+            disconnect()
+        } else if savedSSIDs.contains(network.ssid) || !network.security.needsPassword {
+            join(network, password: nil)
+        } else {
+            joinTarget = joinTarget == network.id ? nil : network.id
+        }
+    }
+
+    func disconnect() {
+        connectedSSID = nil
+        link(nil) { try $0.leave() }
+    }
+
+    /// Without a password, a saved network is used as it is.
+    func join(_ network: Network, password: String?) {
+        joinTarget = nil
+        joinPassword = ""
+        connectedSSID = nil
+        let saved = savedSSIDs.contains(network.ssid) && password == nil
+        link(network.ssid) { daemon in
+            if saved {
+                try daemon.select(ssid: network.ssid)
+            } else {
+                try daemon.connect(ssid: network.ssid, password: password, security: network.security)
+            }
+        }
+    }
+
+    func forget(_ ssid: Data) {
+        link(nil) { _ = try $0.forget(ssid: ssid) }
+    }
+
+    private func link(_ joining: Data?, _ work: @escaping (Client) throws -> Void) {
+        connectingSSID = joining
+        message = nil
+        linkQueue.async { [weak self] in
+            var failure: String?
+            do {
+                try work(try Client())
+            } catch {
+                failure = "\(error)"
+            }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.connectingSSID = nil
+                self.message = failure.map { "Échec : " + $0 }
+                self.reload()
+            }
         }
     }
 }
 
 struct Dashboard: View {
     @ObservedObject var model: DashboardModel
+    @Environment(\.openWindow) private var openWindow
+    @AppStorage("showOtherNetworks") private var showOthers = false
+    @State private var listHeight: CGFloat = 60
 
     private var active: Bool { model.mode == 1 ? model.clientRunning : model.running }
 
-    private var status: String {
-        if !model.plugged { return "Clé absente" }
-        if !active { return "Arrêté" }
-        if model.mode == 0 { return "\(model.ssid) · \(model.band) · canal \(model.channel)" }
-        if !model.connectingSSID.isEmpty { return "Connexion à \(model.connectingSSID)…" }
-        return model.connectedSSID.isEmpty ? "Non connecté" : "Connecté à " + model.connectedSSID
+    private var power: Binding<Bool> {
+        Binding(get: { active }, set: { on in
+            if model.mode == 1 { on ? model.startClient() : model.stopClient() }
+            else { on ? model.start() : model.stop() }
+        })
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    VStack(alignment: .leading) {
-                        Text("A6210").font(.title2.bold())
-                        Text(status).foregroundStyle(model.plugged ? Color.secondary : Color.red)
-                    }
-                    Spacer()
-                    if model.busy { ProgressView().controlSize(.small) }
-                    Toggle("", isOn: Binding(
-                        get: { active },
-                        set: { on in
-                            if model.mode == 1 { on ? model.startClient() : model.stopClient() }
-                            else { on ? model.start() : model.stop() }
-                        }))
-                        .toggleStyle(.switch)
-                        .labelsHidden()
-                        .disabled(model.busy || (!model.plugged && !active))
-                }
-                Picker("", selection: $model.mode) {
-                    Text("Carte Wi-Fi").tag(1)
-                    Text("Point d'accès").tag(0)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                /* One radio: the other mode must be off before switching. */
-                .disabled(model.busy || active)
-                .onChange(of: model.mode) { _, new in UserDefaults.standard.set(new, forKey: "mode") }
+            HStack {
+                Text(model.mode == 1 ? "Wi-Fi" : "Point d'accès").font(.headline)
+                Spacer()
+                if model.busy || model.scanning { ProgressView().controlSize(.small) }
+                Toggle("", isOn: power)
+                    .toggleStyle(.switch)
+                    .labelsHidden()
+                    .disabled(model.busy || (!model.plugged && !active))
             }
-            .padding(14)
-            Divider()
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            Divider().padding(.horizontal, 14)
             ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    if model.mode == 1 { card } else { accessPoint }
-                    if let message = model.message {
-                        Text(message).font(.callout).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    if !model.plugged {
+                        note("Clé absente")
+                    } else if model.mode == 0 {
+                        note(model.running ? "\(model.ssid) · \(model.band) · \(model.clients.count) appareil(s)"
+                             : "Point d'accès arrêté")
+                    } else if model.clientRunning {
+                        networkList
+                    } else {
+                        note("Wi-Fi désactivé")
                     }
+                    if let message = model.message { note(message) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(14)
-            }
-            Divider()
-            HStack {
-                Spacer()
-                Button("Quitter") { NSApplication.shared.terminate(nil) }
-                    .keyboardShortcut("q")
-            }
-            .padding(10)
-        }
-        /* A fixed size: a ScrollView alone collapses in a MenuBarExtra window. */
-        .frame(width: 400, height: 500)
-        .alert("Mot de passe", isPresented: model.joinVisible) {
-            if let network = model.joinTarget, network.secure {
-                SecureField("Mot de passe (8 caractères min.)", text: $model.joinPassword)
-            }
-            Button("Connecter") { model.confirmJoin() }
-            Button("Annuler", role: .cancel) { model.cancelJoin() }
-        } message: {
-            Text(model.joinTarget?.ssid ?? "")
-        }
-    }
-
-    @ViewBuilder private var card: some View {
-        HStack {
-            Text("Réseaux").font(.headline)
-            Spacer()
-            if model.scanning { ProgressView().controlSize(.small) }
-            Button("Rechercher") { model.scan() }
-                .disabled(!model.clientRunning || model.scanning)
-        }
-        ForEach(model.networks) { network in
-            /* By name: the card may roam to another access point of the same network. */
-            let connected = network.ssid == model.connectedSSID
-            let connecting = network.ssid == model.connectingSSID
-            Button {
-                if !connected && !connecting { model.beginJoin(network) }
-            } label: {
-                HStack {
-                    Group {
-                        if connecting { ProgressView().controlSize(.small) }
-                        else { Image(systemName: "checkmark").opacity(connected ? 1 : 0) }
-                    }
-                    .frame(width: 18)
-                    Text(network.ssid).lineLimit(1).fontWeight(connected ? .semibold : .regular)
-                    Spacer()
-                    if network.secure { Image(systemName: "lock.fill").foregroundStyle(.secondary) }
-                    Image(systemName: "wifi", variableValue: min(1, max(0.2, Double(network.signal + 90) / 40)))
+                .padding(6)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                    withAnimation(.smooth(duration: 0.3)) { listHeight = height }
                 }
-                .contentShape(Rectangle())
-                .padding(.vertical, 3)
             }
-            .buttonStyle(.plain)
+            /* As tall as its content, like the macOS menu; beyond that it scrolls.
+               An explicit height: a ScrollView alone collapses in this window. */
+            .frame(height: min(max(listHeight, 40), 360))
+            .scrollBounceBehavior(.basedOnSize)
+            Divider().padding(.horizontal, 14)
+            VStack(spacing: 0) {
+                MenuRow(action: {
+                    openWindow(id: "main")
+                    NSApp.activate(ignoringOtherApps: true)
+                }) {
+                    Text("Réglages avancés…")
+                    Spacer()
+                }
+                MenuRow(action: { model.switchMode() }) {
+                    Text(model.mode == 1 ? "Passer en point d'accès…" : "Passer en carte Wi-Fi…")
+                    Spacer()
+                }
+                .disabled(model.busy)
+                MenuRow(action: openSettings) {
+                    Text("Réglages Réseau…")
+                    Spacer()
+                }
+                MenuRow(action: { NSApplication.shared.terminate(nil) }) {
+                    Text("Quitter")
+                    Spacer()
+                }
+                .keyboardShortcut("q")
+            }
+            .padding(6)
+        }
+        .frame(width: 320)
+        .fixedSize(horizontal: false, vertical: true)
+        .onChange(of: model.mode) { _, new in UserDefaults.standard.set(new, forKey: "mode") }
+        .onAppear { opened() }
+        .onDisappear { model.menuOpen = false }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in opened() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in model.menuOpen = false }
+    }
+
+    private func opened() {
+        model.menuOpen = true
+        model.reload()
+        model.scan()
+    }
+
+    private func openSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.Network-Settings.extension") {
+            NSWorkspace.shared.open(url)
         }
     }
 
-    @ViewBuilder private var accessPoint: some View {
-        Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
-            GridRow { Text("Nom"); TextField("Réseau", text: $model.editSSID) }
-            GridRow { Text("Mot de passe"); TextField("8 à 63 caractères", text: $model.editPassword) }
-            GridRow {
-                Text("Bande")
-                Picker("", selection: $model.editBand) {
-                    Text("2,4 GHz").tag(2)
-                    Text("5 GHz").tag(5)
-                }.pickerStyle(.segmented).labelsHidden()
-            }
-            GridRow { Color.clear.gridCellUnsizedAxes([.horizontal, .vertical]); Button("Enregistrer") { model.saveSettings() } }
+    private func note(_ text: String) -> some View {
+        Text(text).font(.callout).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(8)
+    }
+
+    private func section(_ title: String) -> some View {
+        Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            .padding(.horizontal, 8)
+            .padding(.top, 6)
+    }
+
+    @ViewBuilder private var networkList: some View {
+        let current = model.connectingSSID ?? model.connectedSSID
+        let known = model.networks
+            .filter { $0.ssid == current || model.savedSSIDs.contains($0.ssid) }
+            .sorted { ($0.ssid == current ? 0 : 1, -$0.signal) < ($1.ssid == current ? 0 : 1, -$1.signal) }
+        let others = model.networks.filter { network in !known.contains { $0.id == network.id } }
+        if !known.isEmpty {
+            section("Réseaux connus")
+            ForEach(known) { row($0) }
         }
-        Divider()
-        Text("Appareils connectés (\(model.clients.count))").font(.headline)
-        ForEach(model.clients) { client in
-            HStack {
-                Text(client.ip ?? client.mac)
-                Spacer()
-                Text("\(client.signal) dBm").foregroundStyle(.secondary)
+        MenuRow(action: { withAnimation(.smooth(duration: 0.3)) { showOthers.toggle() } }) {
+            Text("Autres réseaux").font(.subheadline.weight(.semibold))
+            Spacer()
+            Image(systemName: "chevron.right").font(.caption)
+                .rotationEffect(.degrees(showOthers ? 90 : 0))
+        }
+        .foregroundStyle(.secondary)
+        if showOthers {
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(others) { row($0) }
+                if others.isEmpty { note(model.scanning ? "Recherche…" : "Aucun autre réseau") }
             }
+            .transition(.opacity.combined(with: .move(edge: .top)))
+            .clipped()
+        }
+    }
+
+    @ViewBuilder private func row(_ network: Network) -> some View {
+        /* By name: the card may roam to another access point of the same network. */
+        let connected = network.ssid == model.connectedSSID
+        MenuRow(action: { model.choose(network) }) {
+            ZStack {
+                Circle().fill(connected ? Color.accentColor : Color.primary.opacity(0.1))
+                if network.ssid == model.connectingSSID {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: "wifi", variableValue: min(1, max(0.2, Double(network.signal + 90) / 40)))
+                        .foregroundStyle(connected ? Color.white : Color.primary)
+                }
+            }
+            .frame(width: 26, height: 26)
+            Text(network.name).lineLimit(1)
+            Spacer()
+            if network.security != .open {
+                Image(systemName: "lock.fill").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .disabled(network.security == .unsupported || model.connectingSSID != nil)
+        .help(connected ? "Cliquer pour se déconnecter" : "\(network.band), \(network.signal) dBm")
+        .contextMenu {
+            if connected { Button("Se déconnecter") { model.disconnect() } }
+            if model.savedSSIDs.contains(network.ssid) {
+                Button("Oublier ce réseau") { model.forget(network.ssid) }
+            }
+        }
+        if model.joinTarget == network.id {
+            HStack {
+                PasswordField(title: "Mot de passe", text: $model.joinPassword, shown: model.showPassword)
+                    .onSubmit { submit(network) }
+                Button("Se connecter") { submit(network) }
+                    .disabled(model.joinPassword.count < 8)
+            }
+            .padding(.horizontal, 8)
+            Toggle("Afficher le mot de passe", isOn: $model.showPassword)
+                .toggleStyle(.checkbox)
+                .padding(.horizontal, 8)
+                .padding(.bottom, 4)
+        }
+    }
+
+    private func submit(_ network: Network) {
+        guard model.joinPassword.count >= 8 else { return }
+        model.join(network, password: model.joinPassword)
+    }
+}
+
+/// A full-width row that lights up under the pointer, like a menu item.
+struct MenuRow<Content: View>: View {
+    var action: () -> Void
+    @ViewBuilder var content: Content
+    @State private var hovering = false
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) { content }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .background(RoundedRectangle(cornerRadius: 6)
+            .fill(Color.primary.opacity(hovering && enabled ? 0.1 : 0)))
+        .onHover { hovering = $0 }
+    }
+}
+
+struct PasswordField: View {
+    var title: String
+    @Binding var text: String
+    var shown: Bool
+
+    var body: some View {
+        if shown { TextField(title, text: $text) } else { SecureField(title, text: $text) }
+    }
+}
+
+/// The application window: what does not belong in the menu.
+struct MainWindow: View {
+    @ObservedObject var model: DashboardModel
+    @State private var log = ""
+    @State private var summary = ""
+    @State private var showQR = false
+
+    private func qrCode() -> NSImage? {
+        func escape(_ text: String) -> String {
+            text.reduce(into: "") { out, c in
+                if "\\;,:\"".contains(c) { out.append("\\") }
+                out.append(c)
+            }
+        }
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data("WIFI:T:WPA;S:\(escape(model.editSSID));P:\(escape(model.editPassword));;".utf8)
+        guard let image = filter.outputImage?.transformed(by: CGAffineTransform(scaleX: 8, y: 8)),
+              let cg = CIContext().createCGImage(image, from: image.extent) else { return nil }
+        return NSImage(cgImage: cg, size: NSSize(width: image.extent.width, height: image.extent.height))
+    }
+
+    var body: some View {
+        TabView {
+            saved.tabItem { Text("Réseaux enregistrés") }
+            accessPoint.tabItem { Text("Point d'accès") }
+            devices.tabItem { Text("Appareils") }
+            AddressingView(model: model).tabItem { Text("Avancé") }
+            diagnostic.tabItem { Text("Diagnostic") }
+        }
+        .padding()
+        .frame(minWidth: 560, minHeight: 380)
+        .onAppear { model.reload() }
+    }
+
+    @ViewBuilder private var devices: some View {
+        if !model.running {
+            Text("Le point d'accès est arrêté.").foregroundStyle(.secondary)
+        } else {
+            Table(model.clients) {
+                TableColumn("Adresse IP") { Text($0.ip ?? "—").textSelection(.enabled) }
+                TableColumn("Adresse MAC") { Text($0.mac).textSelection(.enabled) }
+                TableColumn("Signal") { Text("\($0.signal) dBm") }
+                TableColumn("Veille") { Text($0.ps ? "oui" : "non") }
+            }
+        }
+    }
+
+    @ViewBuilder private var saved: some View {
+        if !model.clientRunning {
+            Text("Active le mode carte Wi-Fi pour voir les réseaux enregistrés.").foregroundStyle(.secondary)
+        } else {
+            List(model.savedSSIDs.sorted { $0.lexicographicallyPrecedes($1) }, id: \.self) { ssid in
+                HStack {
+                    Text(String(decoding: ssid, as: UTF8.self))
+                    Spacer()
+                    Button("Oublier") { model.forget(ssid) }
+                }
+            }
+        }
+    }
+
+    private var accessPoint: some View {
+        Form {
+            TextField("Nom du réseau", text: $model.editSSID)
+            PasswordField(title: "Mot de passe", text: $model.editPassword, shown: model.showPassword)
+            Toggle("Afficher le mot de passe", isOn: $model.showPassword)
+            Picker("Bande", selection: $model.editBand) {
+                Text("2,4 GHz").tag(2)
+                Text("5 GHz").tag(5)
+            }
+            .pickerStyle(.segmented)
+            LabeledContent("Appareils autorisés : \(model.maxClients)") {
+                Slider(value: Binding(get: { Double(model.maxClients) ?? 127 },
+                                      set: { model.maxClients = String(Int($0.rounded())) }),
+                       in: 1...127)
+            }
+            Button("Enregistrer") { model.saveSettings() }
+            DisclosureGroup("Afficher le QR code", isExpanded: $showQR) {
+                if let code = qrCode() {
+                    Image(nsImage: code).interpolation(.none).resizable()
+                        .frame(width: 200, height: 200)
+                        .padding(8).background(Color.white)
+                    Text("Scanne avec un téléphone pour rejoindre « \(model.editSSID) ». Enregistre et redémarre d'abord si tu viens de modifier.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            if let message = model.message { Text(message).foregroundStyle(.secondary) }
+        }
+        .formStyle(.grouped)
+    }
+
+    private var diagnostic: some View {
+        VStack(alignment: .leading) {
+            Text(summary).font(.callout.monospaced()).textSelection(.enabled)
+            Divider()
+            Text("Historique des connexions").font(.headline)
+            ScrollView {
+                Text(log.isEmpty ? "Journal vide" : log)
+                    .font(.caption.monospaced())
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .defaultScrollAnchor(.bottom)
+            Button("Actualiser") { readLog() }
+        }
+        .onAppear { readLog() }
+    }
+
+    private func readLog() {
+        log = (try? String(contentsOf: DashboardModel.journalURL, encoding: .utf8)) ?? ""
+        model.runOnBackground({ model in
+            var lines = ["Clé détectée : \(model.plugged ? "oui" : "non")",
+                         "Mode carte : \(model.clientRunning ? "actif" : "arrêté")",
+                         "Point d'accès : \(model.running ? "actif" : "arrêté")"]
+            if model.clientRunning, let daemon = try? Client() {
+                let status = (try? daemon.status()) ?? [:]
+                let driver = (try? daemon.driverStatus()) ?? [:]
+                lines.append("Réseau : \(status["ssid"] ?? "—")  (\(driver["freq"] ?? "?") MHz, \(driver["width"] ?? "?") MHz de large)")
+                lines.append("Signal : \(driver["signal"] ?? "?") dBm   Envoi : \((Int(driver["tx_kbps"] ?? "") ?? 0) / 1000) Mbit/s")
+                lines.append("Interface : \(driver["ifname"] ?? "—")   Adresse MAC : \(status["address"] ?? "—")")
+            }
+            lines.append(model.run("/usr/sbin/networksetup", ["-getinfo", AddressingView.service]))
+            return lines.joined(separator: "\n")
+        }) { summary = $0 }
+    }
+}
+
+/// IP addressing of the card's network service, as in System Settings.
+struct AddressingView: View {
+    static let service = "Wi-Fi USB"
+    @ObservedObject var model: DashboardModel
+    @State private var manual = false
+    @State private var address = ""
+    @State private var mask = "255.255.255.0"
+    @State private var router = ""
+    @State private var dns = ""
+    @State private var result = ""
+    @State private var adapters: [(id: String, name: String, status: String)] = []
+
+    /// USB adapters this software knows about or that look like Wi-Fi ones.
+    private func detect() {
+        model.runOnBackground({ $0.run("/usr/sbin/ioreg", ["-p", "IOUSB", "-l", "-w0"]) }) { out in
+            adapters = out.components(separatedBy: "+-o ").compactMap { block in
+                func value(_ key: String) -> String? {
+                    block.components(separatedBy: "\n").first { $0.contains("\"\(key)\" = ") }
+                        .flatMap { $0.components(separatedBy: " = ").last }?
+                        .trimmingCharacters(in: CharacterSet(charactersIn: "\" "))
+                }
+                guard let vendor = value("idVendor").flatMap({ Int($0) }),
+                      let product = value("idProduct").flatMap({ Int($0) }) else { return nil }
+                let name = value("USB Product Name") ?? "Clé USB"
+                let id = String(format: "%04x:%04x", vendor, product)
+                let status: String
+                if id == "0846:9053" {
+                    status = "Pilote MediaTek intégré"
+                } else if id == "0bda:c811" {
+                    status = "Realtek : à l'essai, pas encore utilisable dans l'application"
+                } else if ["802.11", "wlan", "wi-fi", "wireless"].contains(where: { name.lowercased().contains($0) }) {
+                    status = "Aucun pilote"
+                } else {
+                    return nil
+                }
+                return (id, name, status)
+            }
+        }
+    }
+
+    var body: some View {
+        Form {
+            Section("Clés Wi-Fi détectées et pilotes") {
+                ForEach(adapters, id: \.id) { adapter in
+                    LabeledContent("\(adapter.name) (\(adapter.id))", value: adapter.status)
+                }
+                if adapters.isEmpty { Text("Aucune clé détectée").foregroundStyle(.secondary) }
+                Button("Actualiser") { detect() }
+            }
+            Section("Adresse IP de la carte Wi-Fi") {
+                Picker("Configuration", selection: $manual) {
+                    Text("Automatique (DHCP)").tag(false)
+                    Text("Manuelle").tag(true)
+                }
+                if manual {
+                    TextField("Adresse IP", text: $address)
+                    TextField("Masque", text: $mask)
+                    TextField("Routeur", text: $router)
+                }
+                TextField("Serveurs DNS (vide : automatiques)", text: $dns)
+                Button("Appliquer") { apply() }
+                if !result.isEmpty { Text(result).foregroundStyle(.secondary) }
+            }
+        }
+        .formStyle(.grouped)
+        .onAppear { load(); detect() }
+    }
+
+    private func load() {
+        model.runOnBackground({ model in
+            model.run("/usr/sbin/networksetup", ["-getinfo", Self.service]) + "\n---\n"
+                + model.run("/usr/sbin/networksetup", ["-getdnsservers", Self.service])
+        }) { out in
+            let parts = out.components(separatedBy: "\n---\n")
+            let info = parts[0].components(separatedBy: "\n")
+            func value(_ key: String) -> String? {
+                info.first { $0.hasPrefix(key + ": ") }.map { String($0.dropFirst(key.count + 2)) }
+            }
+            manual = info.first?.hasPrefix("Manual") == true
+            address = value("IP address") ?? ""
+            mask = value("Subnet mask") ?? "255.255.255.0"
+            router = value("Router") ?? ""
+            let servers = parts.count > 1 ? parts[1].split(separator: "\n").map(String.init) : []
+            dns = servers.allSatisfy(isAddress) ? servers.joined(separator: " ") : ""
+        }
+    }
+
+    private func isAddress(_ text: String) -> Bool {
+        var buffer = in_addr()
+        return inet_pton(AF_INET, text, &buffer) == 1
+    }
+
+    private func apply() {
+        let servers = dns.split(whereSeparator: { " ,".contains($0) }).map(String.init)
+        guard !manual || [address, mask, router].allSatisfy(isAddress), servers.allSatisfy(isAddress) else {
+            result = "Adresse invalide (format attendu : 192.168.1.10)."
+            return
+        }
+        let ip = manual ? ["-setmanual", Self.service, address, mask, router] : ["-setdhcp", Self.service]
+        let names = ["-setdnsservers", Self.service] + (servers.isEmpty ? ["Empty"] : servers)
+        model.runOnBackground({ model in
+            /* networksetup prints only when it fails. */
+            model.run("/usr/sbin/networksetup", ip) + model.run("/usr/sbin/networksetup", names)
+        }) { out in
+            result = out.isEmpty ? "Appliqué." : out
         }
     }
 }

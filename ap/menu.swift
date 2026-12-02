@@ -70,9 +70,15 @@ struct RepeaterApp: App {
         MenuBarExtra {
             Dashboard(model: model)
         } label: {
-            Label("A6210", systemImage: model.running || model.clientRunning
-                ? "wifi.router.fill" : (model.plugged ? "wifi.router" : "wifi.slash"))
+            /* Wi-Fi in a circle for the card, the router for the access point. */
+            Label("A6210", systemImage: !model.plugged && !model.running && !model.clientRunning ? "wifi.slash"
+                : model.mode == 1 ? (model.clientRunning ? "wifi.circle.fill" : "wifi.circle")
+                : (model.running ? "wifi.router.fill" : "wifi.router"))
         }
         .menuBarExtraStyle(.window)
+        Window("Wi-Fi USB", id: "main") {
+            MainWindow(model: model)
+        }
+        .defaultLaunchBehavior(.suppressed)
     }
 }

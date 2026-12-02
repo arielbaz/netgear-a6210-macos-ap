@@ -197,6 +197,42 @@ public final class Client {
         return !matching.isEmpty
     }
 
+    /// Joins a saved network, keeping its stored password.
+    public func select(ssid: Data, timeout: TimeInterval = 30) throws {
+        guard let network = try savedNetworks().first(where: { $0.ssid == ssid }) else {
+            throw ControlError("this network is not saved")
+        }
+        let events = try ControlSocket(path: path)
+        try events.attach()
+        defer {
+            _ = try? events.request("DETACH", timeout: 1)
+            // SELECT_NETWORK disabled the other saved networks.
+            _ = try? control.request("ENABLE_NETWORK all")
+        }
+        try control.command("SELECT_NETWORK \(network.id)")
+        let deadline = Date().addingTimeInterval(timeout)
+        while deadline.timeIntervalSinceNow > 0 {
+            guard let event = events.nextEvent(timeout: deadline.timeIntervalSinceNow)
+            else { continue }
+            if event.hasPrefix("CTRL-EVENT-CONNECTED") { return }
+            if event.contains("reason=WRONG_KEY") {
+                throw ControlError("wrong password (forget the network, then join again)")
+            }
+        }
+        throw ControlError("timed out while connecting")
+    }
+
+    /// Leaves the current network and moves on to another saved one, if any.
+    /// The one left stays out until it is chosen again.
+    public func leave() throws {
+        let current = try status()["id"].flatMap { Int($0) }
+        let others = try savedNetworks().contains { $0.id != current }
+        try disconnect()
+        guard let current, others else { return }
+        try control.command("DISABLE_NETWORK \(current)")
+        try reconnect()
+    }
+
     public func disconnect() throws { try control.command("DISCONNECT") }
 
     public func reconnect() throws { try control.command("RECONNECT") }
