@@ -871,6 +871,26 @@ struct MainWindow: View {
     private var accessPoint: some View {
         Form {
             Section {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    let left = Int(model.wpsEnd.timeIntervalSince(context.date).rounded(.up))
+                    Button { model.startWPS() } label: {
+                        HStack {
+                            Text(left > 0 ? "WPS en cours : appuie sur WPS sur l'appareil" : "Connecter un appareil par WPS")
+                            Spacer()
+                            if left > 0 { Text(String(format: "%d:%02d", left / 60, left % 60)).monospacedDigit() }
+                            Image(systemName: "dot.radiowaves.left.and.right")
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!model.running || !model.helped || left > 0)
+                }
+            } footer: {
+                Text(model.running ? "Ouvre le réseau aux nouveaux appareils pendant 2 minutes."
+                     : "Démarre le point d'accès pour utiliser le WPS.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section {
                 TextField("Nom du réseau", text: $model.editSSID)
                 LabeledContent("Mot de passe") {
                     if showPassword {
@@ -918,26 +938,6 @@ struct MainWindow: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-            }
-            Section {
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    let left = Int(model.wpsEnd.timeIntervalSince(context.date).rounded(.up))
-                    Button { model.startWPS() } label: {
-                        HStack {
-                            Text(left > 0 ? "WPS en cours : appuie sur WPS sur l'appareil" : "Connecter un appareil par WPS")
-                            Spacer()
-                            if left > 0 { Text(String(format: "%d:%02d", left / 60, left % 60)).monospacedDigit() }
-                            Image(systemName: "dot.radiowaves.left.and.right")
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!model.running || !model.helped || left > 0)
-                }
-            } footer: {
-                Text(model.running ? "Ouvre le réseau aux nouveaux appareils pendant 2 minutes."
-                     : "Démarre le point d'accès pour utiliser le WPS.")
-                    .font(.caption).foregroundStyle(.secondary)
             }
             devices
         }
