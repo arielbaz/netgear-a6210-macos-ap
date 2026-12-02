@@ -3,7 +3,7 @@
 # Gives the card's network service a recognisable name in System Settings.
 # Run as root once the daemon has started.
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin LC_ALL=C
-NAME="Wi-Fi USB"
+NAME="Network Manager"
 cli="$(cd "$(dirname "$0")/.." && pwd)/build/mt76cli"
 for _ in $(seq 1 30); do
 	sleep 1

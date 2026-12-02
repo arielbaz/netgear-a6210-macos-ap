@@ -177,7 +177,7 @@ final class DashboardModel: ObservableObject {
             let keys = ["\"idProduct\" = 36947", "\"idProduct\" = 51217"]
                 .reduce(0) { $0 + tree.components(separatedBy: $1).count - 1 }
             let wired = Port.connected { self.run($0, $1) }
-                .contains { $0.internet && $0.symbol == "cable.connector" && $0.name != "Wi-Fi USB" }
+                .contains { $0.internet && $0.symbol == "cable.connector" && $0.name != "Network Manager" }
             var networks: [Network] = []
             var saved: Set<Data> = []
             if clientRunning, let daemon = try? Client() {
@@ -944,7 +944,7 @@ struct MainWindow: View {
 
 /// IP addressing of the card's network service, as in System Settings.
 struct AddressingView: View {
-    static let service = "Wi-Fi USB"
+    static let service = "Network Manager"
     @ObservedObject var model: DashboardModel
     @State private var manual = false
     @State private var address = ""
