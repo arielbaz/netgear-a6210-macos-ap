@@ -23,6 +23,7 @@
 #include "mt_dev.h"
 #include "wlan.h"
 #include "netif.h"
+#include "mt_backend.h"
 #include "mt76_daemon.h"
 
 #define RXQ_MAX_FRAMES	2048
@@ -558,6 +559,22 @@ static void * drv_init2(void *ctx, const char *ifname, void *global_priv,
 		goto fail;
 	}
 	wpa_printf(MSG_INFO, "mt76: %s", mt_usb_description(drv->usb));
+#ifdef MT76_PLUGIN
+	{
+		const char *dir = getenv("MT76_DRIVERS");
+		char path[512];
+
+		if (!dir) {
+			snprintf(path, sizeof(path), "%s/Library/Application Support/A6210AP/drivers",
+				 getenv("HOME") ? getenv("HOME") : ".");
+			dir = path;
+		}
+		if (mt_loader_open(dir)) {
+			mt76_daemon_set_exit_reason(MT76_EXIT_DEVICE_ERROR);
+			goto fail;
+		}
+	}
+#endif
 	if (mt_dev_open(&drv->dev, drv->usb, drv->firmware_dir, drv_usb_rx,
 			drv, err, sizeof(err))) {
 		wpa_printf(MSG_ERROR, "mt76: %s", err);

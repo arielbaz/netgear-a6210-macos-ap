@@ -35,6 +35,8 @@ BACKEND ?= mt7612u
 USB_LIBS ?= $(BACKEND_LIBS)
 
 DRIVER_OBJ := $(BACKEND_OBJ)
+# PLUGIN=1: the daemon loads the backend library at run time instead.
+CORE_OBJ := $(if $(PLUGIN),$(BUILD)/daemon/hw/mt_loader.o,$(BACKEND_OBJ))
 
 .PHONY: all probe lib netlib daemon app simlib simtest backends backend-lib plugin clean
 all: probe daemon app
@@ -60,7 +62,7 @@ $(BUILD)/libbackend.a: $(BACKEND_OBJ)
 	@echo "backend $(BACKEND): $(BACKEND_NAME)"
 
 daemon: $(NETLIB)
-	scripts/build-wpa.sh
+	PLUGIN="$(PLUGIN)" scripts/build-wpa.sh
 
 simlib: $(SIM_LIB)
 
@@ -101,7 +103,7 @@ $(GLUE_OBJ): daemon/wpa/mt76_daemon.c
 	$(CC) $(CFLAGS_COMMON) -Idaemon/hw -Idaemon/wpa -c $< -o $@
 
 # The key alone: no interface, no DHCP, no hostapd.
-$(LIB): $(DRIVER_OBJ) $(WLAN_OBJ)
+$(LIB): $(CORE_OBJ) $(WLAN_OBJ)
 	@rm -f $@
 	ar -rcs $@ $^
 

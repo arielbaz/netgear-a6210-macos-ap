@@ -52,6 +52,7 @@ ifdef CONFIG_DRIVER_MT76
 DRV_CFLAGS += -DCONFIG_DRIVER_MT76
 DRV_CFLAGS += -I$(MT76_ROOT)/daemon/usb -I$(MT76_ROOT)/daemon/hw
 DRV_CFLAGS += -I$(MT76_ROOT)/daemon/wlan -I$(MT76_ROOT)/daemon/netif
+DRV_CFLAGS += $(MT76_PLUGIN_DEF)
 DRV_WPA_OBJS += ../src/drivers/driver_mt76.o
 NEED_SME=y
 DRV_WPA_LIBS += $(MT76_NETLIB) $(MT76_LIB) -lobjc
@@ -101,6 +102,9 @@ export MACOSX_DEPLOYMENT_TARGET=14.0
 export MT76_ROOT="$ROOT"
 export MT76_LIB="$LIB"
 export MT76_NETLIB="$NETLIB"
+MT76_PLUGIN_DEF=""
+[ "${PLUGIN:-0}" = 1 ] && MT76_PLUGIN_DEF="-DMT76_PLUGIN"
+export MT76_PLUGIN_DEF
 export LDFLAGS="-L$BUILD/openssl-static"
 # The library is not one of make's dependencies, so always relink.
 rm -f "$SRC/wpa_supplicant/wpa_supplicant"

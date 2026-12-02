@@ -3,12 +3,22 @@
 # Generates daemon/hw/mt_loader.c from daemon/hw/mt_dev.h.
 import re, sys
 
-src = open('daemon/hw/mt_dev.h').read()
-src = re.sub(r'/\*.*?\*/', '', src, flags=re.S)
 decls = []
-for chunk in src.split(';'):
-    m = re.match(r'\s*(.+?)\s+(mt_dev_\w+)\s*\((.*)\)\s*$', chunk, flags=re.S)
-    if m and '(*' not in m.group(3):
+# The daemon calls both the hardware API and the USB transport directly.
+MANUAL = {
+    'mt_dev_set_log_sink': ('void', 'mt_dev_set_log_sink', 'void (*sink)(int level, const char *line)'),
+}
+for header, prefix in (('daemon/hw/mt_dev.h', 'mt_dev_'), ('daemon/usb/mt_usb.h', 'mt_usb_')):
+    src = open(header).read()
+    src = re.sub(r'/\*.*?\*/', '', src, flags=re.S)
+    for chunk in src.split(';'):
+        m = re.match(r'\s*(.+?)\s*(' + prefix + r'\w+)\s*\((.*)\)\s*$', chunk, flags=re.S)
+        if not m:
+            continue
+        if '(*' in m.group(3):
+            if m.group(2) in MANUAL:
+                decls.append(MANUAL[m.group(2)])
+            continue
         decls.append((m.group(1), m.group(2), m.group(3)))
 
 head = '''/* SPDX-License-Identifier: GPL-3.0-or-later */
@@ -23,6 +33,7 @@ head = '''/* SPDX-License-Identifier: GPL-3.0-or-later */
 
 #include "mt_backend.h"
 #include "mt_dev.h"
+#include "mt_usb.h"
 
 static void *driver;
 
@@ -83,6 +94,8 @@ for ret, name, params in decls:
         m = re.search(r'([A-Za-z_]\w*)\s*(\[\s*\w*\s*\])?\s*$', p.strip())
         names.append(m.group(1) if m else '')
     call = ', '.join(n for n in names if n)
+    if name == 'mt_dev_set_log_sink':
+        call = 'sink'  # a function pointer parameter
     if ret.strip() == 'void':
         body = '\tif (p_%s)\n\t\tp_%s(%s);\n' % (name, name, call)
     else:
