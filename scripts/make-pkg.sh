@@ -39,7 +39,7 @@ mkdir -p "$BUILD/AppIcon.iconset"
 iconutil -c icns "$BUILD/AppIcon.iconset" -o "$APP/Contents/Resources/AppIcon.icns"
 codesign -s - -f "$APP"
 
-cp ap/ctl.sh ap/start.sh ap/reset.sh ap/install-helper.sh "$PAYLOAD/ap/"
+cp ap/ctl.sh ap/start.sh ap/reset.sh ap/install-helper.sh ap/uninstall.sh "$PAYLOAD/ap/"
 cp build/ap/hostapd build/ap/hostapd_cli "$PAYLOAD/build/ap/"
 cp build/mt76wland build/mt76cli "$PAYLOAD/build/"
 cp scripts/mt76-up.sh scripts/route.sh "$PAYLOAD/scripts/"
