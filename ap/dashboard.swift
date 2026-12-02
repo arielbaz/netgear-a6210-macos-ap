@@ -70,7 +70,7 @@ final class DashboardModel: ObservableObject {
         utunAddr = Self.ipv4(utunAddr, or: "10.0.0.2")
         utunGw = Self.ipv4(utunGw, or: "10.0.0.1")
         reload()
-        Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.reload() }
+        Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.reload() }
         Timer.scheduledTimer(withTimeInterval: 12, repeats: true) { [weak self] _ in
             guard let self, self.mode == 1, self.clientRunning, !self.scanning else { return }
             self.scan()
@@ -135,36 +135,65 @@ final class DashboardModel: ObservableObject {
     }
 
     func reload() {
-        running = !run("/usr/bin/pgrep", ["-x", "hostapd"]).isEmpty
-        clientRunning = !run("/usr/bin/pgrep", ["-x", "mt76wland"]).isEmpty
-        let usb = run("/usr/sbin/ioreg", ["-p", "IOUSB", "-w0"])
-        plugged = usb.contains("A6210") || usb.contains("9053")
-        ssid = conf("ssid")
-        let is24 = conf("hw_mode") == "g"
-        band = is24 ? "2,4 GHz" : "5 GHz"
-        channel = is24 ? "6" : "36"
-        sameSSID = confExists("clone=1")
-        editSSID = ssid
-        editPassword = conf("wpa_passphrase")
-        editBand = is24 ? 2 : 5
-        poolFirst = dhcp("start", or: "192.168.77.10")
-        poolLast = dhcp("end", or: "192.168.77.136")
-        poolLease = dhcp("lease", or: "3600")
-        drivers = installedDrivers()
-        adapters = detectedAdapters()
-        defaultIface = run("/sbin/route", ["-n", "get", "default"])
-            .components(separatedBy: "\n")
-            .first { $0.contains("interface:") }?
-            .components(separatedBy: ":").last?.trimmingCharacters(in: .whitespaces) ?? ""
-        reservations = dhcpFile().components(separatedBy: "\n").compactMap { line in
-            guard line.hasPrefix("reserve=") else { return nil }
-            let rest = line.dropFirst("reserve=".count)
-            let parts = rest.components(separatedBy: "=")
-            return parts.count == 2 ? Reservation(mac: parts[0], ip: parts[1]) : nil
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            let running = !self.run("/usr/bin/pgrep", ["-x", "hostapd"]).isEmpty
+            let clientRunning = !self.run("/usr/bin/pgrep", ["-x", "mt76wland"]).isEmpty
+            let usb = self.run("/usr/sbin/ioreg", ["-p", "IOUSB", "-w0"])
+            let plugged = usb.contains("A6210") || usb.contains("9053")
+            let ssid = self.conf("ssid")
+            let is24 = self.conf("hw_mode") == "g"
+            let band = is24 ? "2,4 GHz" : "5 GHz"
+            let channel = is24 ? "6" : "36"
+            let sameSSID = self.confExists("clone=1")
+            let editPassword = self.conf("wpa_passphrase")
+            let editBand = is24 ? 2 : 5
+            let poolFirst = self.dhcp("start", or: "192.168.77.10")
+            let poolLast = self.dhcp("end", or: "192.168.77.136")
+            let poolLease = self.dhcp("lease", or: "3600")
+            let drivers = self.installedDrivers()
+            let adapters = self.detectedAdapters()
+            let routeOut = self.run("/sbin/route", ["-n", "get", "default"])
+            let defaultIface: String
+            if let line = routeOut.components(separatedBy: "\n").first(where: { $0.contains("interface:") }),
+               let name = line.components(separatedBy: ":").last {
+                defaultIface = name.trimmingCharacters(in: CharacterSet.whitespaces)
+            } else {
+                defaultIface = ""
+            }
+            let reservations: [Reservation] = self.dhcpFile().components(separatedBy: "\n").compactMap { line -> Reservation? in
+                guard line.hasPrefix("reserve=") else { return nil }
+                let rest = line.dropFirst("reserve=".count)
+                let parts = rest.components(separatedBy: "=")
+                return parts.count == 2 ? Reservation(mac: parts[0], ip: parts[1]) : nil
+            }
+            let limit = self.conf("max_num_sta")
+            let maxClients = limit.isEmpty ? "127" : limit
+            let clients = self.readClients()
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.running = running
+                self.clientRunning = clientRunning
+                self.plugged = plugged
+                self.ssid = ssid
+                self.band = band
+                self.channel = channel
+                self.sameSSID = sameSSID
+                self.editSSID = ssid
+                self.editPassword = editPassword
+                self.editBand = editBand
+                self.poolFirst = poolFirst
+                self.poolLast = poolLast
+                self.poolLease = poolLease
+                self.drivers = drivers
+                self.adapters = adapters
+                self.defaultIface = defaultIface
+                self.reservations = reservations
+                self.maxClients = maxClients
+                self.clients = clients
+            }
         }
-        let limit = conf("max_num_sta")
-        maxClients = limit.isEmpty ? "127" : limit
-        clients = readClients()
+        DispatchQueue.global(qos: .userInitiated).async(execute: work)
     }
 
     func confExists(_ needle: String) -> Bool {
@@ -641,6 +670,7 @@ struct Dashboard: View {
     @ObservedObject var model: DashboardModel
 
     var body: some View {
+        ScrollView {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Image(systemName: model.running ? "wifi.router.fill" : "wifi.router")
@@ -842,6 +872,7 @@ struct Dashboard: View {
             }
         }
         .padding(18)
-        .frame(minWidth: 560, minHeight: 520)
+        }
+        .frame(minWidth: 560, minHeight: 520, maxHeight: 760)
     }
 }

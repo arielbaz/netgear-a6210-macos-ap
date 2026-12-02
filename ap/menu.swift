@@ -78,9 +78,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ n: Notification) {
         menu.delegate = self
-        item.button?.target = self
-        item.button?.action = #selector(togglePanel)
-        item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        item.menu = menu
         ensureConf()
         refresh()
         openWindow()
@@ -139,7 +137,6 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let head = m.addItem(withTitle: "Wi-Fi Repeater", action: nil, keyEquivalent: "")
         head.image = NSApp.applicationIconImage
         head.isEnabled = false
-        m.addItem(.separator())
         let key = m.addItem(withTitle: keyPlugged ? L("Clé A6210 : branchée", "A6210 adapter: plugged in")
                                                   : L("Clé A6210 : absente", "A6210 adapter: not plugged in"),
                          action: nil, keyEquivalent: "")
@@ -151,36 +148,9 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         state.image = tinted(on ? "checkmark.circle.fill" : "moon.zzz", on ? .systemGreen : .secondaryLabelColor)
         state.isEnabled = false
         m.addItem(.separator())
-        let enable = m.addItem(withTitle: L("Démarrer le répéteur", "Start the repeater"), action: #selector(start), keyEquivalent: "")
-        enable.target = self
-        enable.image = tinted("play.circle.fill", .systemGreen)
-        enable.isEnabled = !on && !starting && keyPlugged
-        let disable = m.addItem(withTitle: L("Arrêter le répéteur", "Stop the repeater"), action: #selector(stop), keyEquivalent: "")
-        disable.target = self
-        disable.image = tinted("stop.circle.fill", .systemRed)
-        disable.isEnabled = on
         add(L("Ouvrir la fenêtre…", "Open the window…"), #selector(openWindow), "macwindow")
         m.addItem(.separator())
         add(L("Quitter", "Quit"), #selector(quit), "power")
-    }
-
-    var panel: NSPopover?
-
-    /// The menu bar icon opens the panel, like the old MT76 app did.
-    @objc func togglePanel() {
-        if let panel, panel.isShown {
-            panel.performClose(nil)
-            return
-        }
-        let model = dashboardModel ?? DashboardModel(root: root)
-        dashboardModel = model
-        let p = NSPopover()
-        p.behavior = .transient
-        p.contentViewController = NSHostingController(rootView: Dashboard(model: model))
-        if let button = item.button {
-            p.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-        }
-        panel = p
     }
 
     var dashboardWindow: NSWindow?
