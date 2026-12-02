@@ -61,6 +61,23 @@ struct Port: Identifiable, Equatable {
     }
 }
 
+/// A Wi-Fi key plugged into USB, whether or not it has an interface.
+struct Key: Identifiable, Equatable {
+    var id: String
+    var name: String
+    /// The name of the network service it provides, if it is driven.
+    var service: String?
+
+    static func plugged(run: (String, [String]) -> String) -> [Key] {
+        let tree = run("/usr/sbin/ioreg", ["-p", "IOUSB", "-l", "-w0"])
+        func count(_ product: Int) -> Int { tree.components(separatedBy: "\"idProduct\" = \(product)\n").count - 1 }
+        var keys: [Key] = []
+        if count(36947) > 0 { keys.append(Key(id: "0846:9053", name: "Netgear A6210", service: "Network Manager")) }
+        if count(51217) > 0 { keys.append(Key(id: "0bda:c811", name: "Clé Realtek 802.11ac")) }
+        return keys
+    }
+}
+
 private struct Anchors: PreferenceKey {
     static let defaultValue: [String: Anchor<CGRect>] = [:]
     static func reduce(value: inout [String: Anchor<CGRect>], nextValue: () -> [String: Anchor<CGRect>]) {
@@ -71,6 +88,7 @@ private struct Anchors: PreferenceKey {
 struct ConnectionsView: View {
     @ObservedObject var model: DashboardModel
     @State private var ports: [Port] = []
+    @State private var keys: [Key] = []
     @State private var from: String?
     @State private var to: String?
     private let timer = Timer.publish(every: 4, on: .main, in: .common).autoconnect()
@@ -82,29 +100,43 @@ struct ConnectionsView: View {
             Text("Clique la connexion qui donne Internet, puis celle qui doit le recevoir.")
                 .font(.callout).foregroundStyle(.secondary)
             ScrollView {
-                HStack(alignment: .center, spacing: 60) {
-                    column("Physiques", ports.filter { !$0.virtual })
-                    Image(systemName: "laptopcomputer").font(.system(size: 44))
-                        .anchorPreference(key: Anchors.self, value: .bounds) { ["mac": $0] }
-                    column("Virtuelles", ports.filter(\.virtual))
+                HStack(alignment: .center, spacing: 44) {
+                    devices
+                    column("Interfaces", ports)
+                    VStack {
+                        Image(systemName: "laptopcomputer").font(.system(size: 40))
+                        Text("Mac").font(.caption)
+                    }
+                    .anchorPreference(key: Anchors.self, value: .bounds) { ["mac": $0] }
                 }
                 .frame(maxWidth: .infinity)
                 .padding()
                 .backgroundPreferenceValue(Anchors.self) { anchors in
                     GeometryReader { geometry in
-                        let mac = anchors["mac"].map { geometry[$0] }
-                        ForEach(ports) { port in
-                            if let mac, let a = anchors[port.id] {
-                                let card = geometry[a]
-                                let left = card.midX < mac.midX
-                                let start = CGPoint(x: left ? card.maxX : card.minX, y: card.midY)
-                                let end = CGPoint(x: left ? mac.minX - 6 : mac.maxX + 6, y: mac.midY)
-                                let colour = port.internet ? Color.green : Color.secondary.opacity(0.4)
-                                line(start, end)
-                                    .stroke(colour, style: StrokeStyle(lineWidth: port.internet ? 3 : 1.5,
-                                                                       dash: port.ip == nil ? [4, 4] : []))
-                                if port.internet {
-                                    ForEach([0.5, 1.0], id: \.self) { t in arrow(start, end, end, at: t).fill(colour) }
+                        /* Each key to the interface it provides. */
+                        ForEach(keys) { key in
+                            if let a = anchors[key.id],
+                               let port = ports.first(where: { $0.name == key.service }), let b = anchors[port.id] {
+                                let start = CGPoint(x: geometry[a].maxX, y: geometry[a].midY)
+                                let end = CGPoint(x: geometry[b].minX - 2, y: geometry[b].midY)
+                                line(start, end).stroke(Color.teal, lineWidth: 2.5)
+                                arrow(start, end, end, at: 1).fill(Color.teal)
+                            }
+                        }
+                        /* Each interface to the Mac; green carries its Internet. */
+                        if let m = anchors["mac"] {
+                            let mac = geometry[m]
+                            ForEach(ports) { port in
+                                if let a = anchors[port.id] {
+                                    let start = CGPoint(x: geometry[a].maxX, y: geometry[a].midY)
+                                    let end = CGPoint(x: mac.minX - 6, y: mac.midY)
+                                    let colour = port.internet ? Color.green : Color.secondary.opacity(0.4)
+                                    line(start, end)
+                                        .stroke(colour, style: StrokeStyle(lineWidth: port.internet ? 3 : 1.5,
+                                                                           dash: port.ip == nil ? [4, 4] : []))
+                                    if port.internet {
+                                        ForEach([0.5, 1.0], id: \.self) { t in arrow(start, end, end, at: t).fill(colour) }
+                                    }
                                 }
                             }
                         }
@@ -113,7 +145,7 @@ struct ConnectionsView: View {
                 .overlayPreferenceValue(Anchors.self) { anchors in
                     GeometryReader { geometry in
                         if let from, let to, let a = anchors[from], let b = anchors[to] {
-                            share(geometry[a], geometry[b], middle: geometry.size.width / 2)
+                            share(geometry[a], geometry[b])
                         }
                     }
                     .allowsHitTesting(false)
@@ -135,7 +167,7 @@ struct ConnectionsView: View {
                     }
                 }
             } else {
-                Text("Vert : Internet vers le Mac · Turquoise : physique · Violet en tirets : virtuelle")
+                Text("Vert : Internet vers le Mac · Turquoise : interface matérielle · Violet en tirets : virtuelle")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -144,16 +176,36 @@ struct ConnectionsView: View {
         .onReceive(timer) { _ in refresh() }
     }
 
+    private var devices: some View {
+        VStack(spacing: 14) {
+            Text("Périphériques").font(.headline)
+            if keys.isEmpty { Text("Aucune clé").font(.caption).foregroundStyle(.secondary).frame(width: 166) }
+            ForEach(keys) { key in
+                VStack(spacing: 3) {
+                    Image(systemName: "cable.connector").font(.title2).foregroundStyle(.blue)
+                    Text(key.name).lineLimit(1)
+                    Text(key.service == nil ? "Branchée · sans interface" : "Branchée · USB \(key.id)")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                .frame(width: 150)
+                .padding(8)
+                .background(Color.blue.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
+                .shadow(color: .blue.opacity(0.7), radius: 6)
+                .anchorPreference(key: Anchors.self, value: .bounds) { [key.id: $0] }
+            }
+        }
+    }
+
     private func column(_ title: String, _ list: [Port]) -> some View {
         VStack(spacing: 14) {
             Text(title).font(.headline)
-            if list.isEmpty { Text("Aucune").font(.caption).foregroundStyle(.secondary).frame(width: 186) }
+            if list.isEmpty { Text("Aucune").font(.caption).foregroundStyle(.secondary).frame(width: 166) }
             ForEach(list) { port in
                 Button { pick(port.id) } label: {
                     VStack(spacing: 3) {
                         Image(systemName: port.symbol).font(.title2)
                             .foregroundStyle(port.virtual ? Color.purple : Color.teal)
-                        Text(port.virtual ? "Virtuelle" : port.name == "Network Manager" ? "Physique · clé Wi-Fi USB" : "Physique")
+                        Text(port.virtual ? "Virtuelle" : port.name == "Network Manager" ? "Via la clé USB" : "Matérielle")
                             .font(.caption2.bold()).foregroundStyle(port.virtual ? Color.purple : Color.teal)
                         if port.internet { badge("Internet du Mac", .green) }
                         if port.id == from { badge("1 · Source", .blue) }
@@ -161,7 +213,7 @@ struct ConnectionsView: View {
                         Text(port.name).lineLimit(1)
                         Text("\(port.id) · \(port.ip ?? "sans adresse IP")").font(.caption).foregroundStyle(.secondary)
                     }
-                    .frame(width: 170)
+                    .frame(width: 150)
                     .padding(8)
                     .background((port.virtual ? Color.purple : Color.teal).opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
                     .overlay(RoundedRectangle(cornerRadius: 10)
@@ -191,14 +243,10 @@ struct ConnectionsView: View {
 
     /// From the first card to the second: a curve that goes from blue to
     /// orange, with arrowheads along it.
-    private func share(_ a: CGRect, _ b: CGRect, middle: CGFloat) -> some View {
-        let leftA = a.midX < middle, leftB = b.midX < middle
-        let start = CGPoint(x: leftA ? a.maxX : a.minX, y: a.midY + 12)
-        let end = CGPoint(x: leftB ? b.maxX : b.minX, y: b.midY + 12)
-        /* Bent toward the middle within one column, downward across. */
-        let bend = leftA == leftB
-            ? CGPoint(x: start.x + (leftA ? 90 : -90), y: (start.y + end.y) / 2)
-            : CGPoint(x: middle, y: max(start.y, end.y) + 90)
+    private func share(_ a: CGRect, _ b: CGRect) -> some View {
+        /* Bent out to the left of the interfaces. */
+        let start = CGPoint(x: a.minX, y: a.midY + 14), end = CGPoint(x: b.minX, y: b.midY + 14)
+        let bend = CGPoint(x: min(start.x, end.x) - 80, y: (start.y + end.y) / 2)
         let colours = Gradient(colors: [.blue, .orange])
         let paint = LinearGradient(gradient: colours, startPoint: .top, endPoint: .bottom)
         return ZStack {
@@ -241,8 +289,10 @@ struct ConnectionsView: View {
     private func refresh() {
         model.runOnBackground({ model in
             let found = Port.connected { model.run($0, $1) }
+            let plugged = Key.plugged { model.run($0, $1) }
             DispatchQueue.main.async {
                 ports = found
+                keys = plugged
                 if !found.contains(where: { $0.id == from }) { from = nil; to = nil }
                 if to != nil && !found.contains(where: { $0.id == to }) { to = nil }
             }
