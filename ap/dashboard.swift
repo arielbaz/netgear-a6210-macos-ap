@@ -64,8 +64,29 @@ final class DashboardModel: ObservableObject {
     let helper = "/Library/PrivilegedHelperTools/a6210-ap"
     var helped: Bool { FileManager.default.isWritableFile(atPath: helper + "/inbox") }
 
+    func ensureConf() {
+        let dir = root + "/build/ap"
+        let conf = dir + "/ap.conf"
+        guard !FileManager.default.fileExists(atPath: conf) else { return }
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let alphabet = Array("abcdefghijklmnopqrstuvwxyz0123456789")
+        let password = String((0..<16).map { _ in alphabet.randomElement()! })
+        let lines = [
+            "interface=mtap0", "driver=mtap", "ctrl_interface=build/ap/ctrl",
+            "ssid=A6210-AP", "auth_algs=1", "wpa=2", "wpa_key_mgmt=WPA-PSK",
+            "rsn_pairwise=CCMP", "ieee80211w=0",
+            "wpa_passphrase=" + password,
+            "hw_mode=a", "channel=36", "ieee80211n=1", "ieee80211ac=1",
+            "wmm_enabled=1", "ht_capab=[HT40+][SHORT-GI-20][SHORT-GI-40]",
+            "vht_capab=[SHORT-GI-80]", "vht_oper_chwidth=1",
+            "vht_oper_centr_freq_seg0_idx=42",
+        ]
+        try? (lines.joined(separator: "\n") + "\n").write(toFile: conf, atomically: false, encoding: .utf8)
+    }
+
     init(root: String) {
         self.root = root
+        ensureConf()
         /* An empty field was saved by an earlier version and stopped the card. */
         utunAddr = Self.ipv4(utunAddr, or: "10.0.0.2")
         utunGw = Self.ipv4(utunGw, or: "10.0.0.1")
