@@ -428,6 +428,8 @@ final class DashboardModel: ObservableObject {
             disconnect()
         } else if savedSSIDs.contains(network.ssid) || !network.security.needsPassword {
             join(network, password: nil)
+        } else if macNetworks.contains(network.name) && !refused.contains(network.name) {
+            importFromMac(network.name, then: network)
         } else {
             joinTarget = joinTarget == network.id ? nil : network.id
         }
@@ -455,6 +457,8 @@ final class DashboardModel: ObservableObject {
 
     /// The names macOS remembers for its own Wi-Fi.
     @Published var macNetworks: [String] = []
+    /// Not copied (refused or missing): the next click asks to type it.
+    private var refused: Set<String> = []
 
     func loadMacNetworks() {
         runOnBackground({ model in
@@ -471,15 +475,15 @@ final class DashboardModel: ObservableObject {
 
     /// Copies one password from the Mac's keychain; macOS asks the user to
     /// allow it. The password only goes to the card's saved networks.
-    func importFromMac(_ name: String) {
+    func importFromMac(_ name: String, then network: Network) {
         let ssid = Data(name.utf8)
-        let security = networks.first { $0.ssid == ssid }?.security ?? .wpa2
+        let security = network.security
         message = nil
         linkQueue.async { [weak self] in
             guard let self else { return }
             let password = self.run("/usr/bin/security", ["find-generic-password",
                 "-D", "AirPort network password", "-a", name, "-w", "/Library/Keychains/System.keychain"])
-            var result = "« \(name) » importé."
+            var result: String?
             if password.isEmpty {
                 result = "Rien d'importé : accès refusé, ou pas de mot de passe pour « \(name) » dans le trousseau."
             } else {
@@ -487,8 +491,14 @@ final class DashboardModel: ObservableObject {
                 catch { result = "Échec : \(error)" }
             }
             DispatchQueue.main.async {
-                self.message = result
-                self.reload()
+                if let result {
+                    self.refused.insert(name)
+                    self.joinTarget = network.id
+                    self.message = result
+                } else {
+                    self.savedSSIDs.insert(ssid)
+                    self.join(network, password: nil)
+                }
             }
         }
     }
@@ -623,6 +633,7 @@ struct Dashboard: View {
     }
 
     private func opened() {
+        model.loadMacNetworks()
         model.menuOpen = true
         model.reload()
         model.scan()
@@ -816,35 +827,22 @@ struct MainWindow: View {
         }
     }
 
-    private var knownNames: [String] {
-        Set(model.savedSSIDs.map { String(decoding: $0, as: UTF8.self) })
-            .union(model.macNetworks)
-            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-    }
-
     @ViewBuilder private var saved: some View {
         if !model.clientRunning {
             Text("Active le mode carte Wi-Fi pour voir les réseaux enregistrés.").foregroundStyle(.secondary)
         } else {
             List {
-                /* One list: what the card already holds, and what only the Mac
-                   knows, whose password is copied on the first use. */
-                ForEach(knownNames, id: \.self) { name in
-                    let ssid = Data(name.utf8)
+                ForEach(model.savedSSIDs.sorted { $0.lexicographicallyPrecedes($1) }, id: \.self) { ssid in
                     HStack {
-                        Text(name)
+                        Text(String(decoding: ssid, as: UTF8.self))
                         Spacer()
-                        if model.savedSSIDs.contains(ssid) {
-                            Button("Oublier") { model.forget(ssid) }
-                        } else {
-                            Button("Autoriser…") { model.importFromMac(name) }
-                                .help("macOS demande une fois votre accord pour copier ce mot de passe")
-                        }
+                        Button("Oublier") { model.forget(ssid) }
                     }
                 }
+                Text("Un réseau déjà connu du Mac s'ajoute en le choisissant dans le menu.")
+                    .font(.caption).foregroundStyle(.secondary)
                 if let message = model.message { Text(message).foregroundStyle(.secondary) }
             }
-            .onAppear { model.loadMacNetworks() }
         }
     }
 
