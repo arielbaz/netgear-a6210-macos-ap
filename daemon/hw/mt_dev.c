@@ -790,7 +790,7 @@ void mt_dev_scan_done(mt_dev *d)
  * pressing its button; other adapters are not known to use this bit. */
 bool mt_dev_wps_button(mt_dev *d)
 {
-	struct mt76_dev *dev = &d->x.mt76;
+	struct mt76x02_dev *dev = &d->x;
 	u32 val = mt76_rr(dev, 0x01c0);
 
 	return val != ~0u && (val & BIT(11));
