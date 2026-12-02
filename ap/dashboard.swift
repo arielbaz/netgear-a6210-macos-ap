@@ -411,7 +411,9 @@ final class DashboardModel: ObservableObject {
         }) { [weak self] failure in
             guard let self else { return }
             self.scanning = false
-            if !failure.isEmpty { self.message = "Recherche impossible : " + failure }
+            /* While the daemon is being replaced (a change of mode) its socket
+               answers nothing; the next refresh brings the list. */
+            if !failure.isEmpty && !failure.contains("daemon") { self.message = "Recherche impossible : " + failure }
             self.reload()
         }
     }
