@@ -40,6 +40,8 @@ final class DashboardModel: ObservableObject {
         ? 1 : UserDefaults.standard.integer(forKey: "mode")	/* 0: AP, 1: card */
     @Published var clientRunning = false
     @Published var networks: [WifiNetwork] = []
+    @Published var connectedSSID = ""
+    @Published var connectedBSSID = ""
     @Published var scanning = false
     @Published var utunAddr = UserDefaults.standard.string(forKey: "utunAddr") ?? "10.0.0.2"
     @Published var utunGw = UserDefaults.standard.string(forKey: "utunGw") ?? "10.0.0.1"
@@ -94,7 +96,8 @@ final class DashboardModel: ObservableObject {
         reload()
         Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.reload() }
         Timer.scheduledTimer(withTimeInterval: 12, repeats: true) { [weak self] _ in
-            guard let self, self.mode == 1, self.clientRunning, !self.scanning else { return }
+            guard let self, self.mode == 1, self.clientRunning, !self.scanning,
+                  self.connectedSSID.isEmpty else { return }
             self.scan()
         }
         if mode == 1 { startClient() }
@@ -203,6 +206,15 @@ final class DashboardModel: ObservableObject {
             let limit = self.conf("max_num_sta")
             let maxClients = limit.isEmpty ? "127" : limit
             let clients = self.readClients()
+            var connectedSSID = ""
+            var connectedBSSID = ""
+            if clientRunning {
+                let st = self.run(self.clientCLI, ["-p", self.clientCtrl, "-i", "mt76", "status"])
+                for line in st.components(separatedBy: "\n") {
+                    if line.hasPrefix("ssid=") { connectedSSID = String(line.dropFirst(5)) }
+                    else if line.hasPrefix("bssid=") { connectedBSSID = String(line.dropFirst(6)) }
+                }
+            }
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.running = running
@@ -224,6 +236,8 @@ final class DashboardModel: ObservableObject {
                 self.reservations = reservations
                 self.maxClients = maxClients
                 self.clients = clients
+                self.connectedSSID = connectedSSID
+                self.connectedBSSID = connectedBSSID
             }
         }
         DispatchQueue.global(qos: .userInitiated).async(execute: work)
@@ -769,9 +783,11 @@ struct Dashboard: View {
                 GroupBox("La clé comme carte réseau") {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(model.clientRunning
-                             ? "Carte active : une interface (utun) apparaît dans Réglages > Réseau."
+                             ? (model.connectedSSID.isEmpty
+                                ? "Carte active, en recherche…"
+                                : "Connecté : " + model.connectedSSID + " (IP via utun)")
                              : "Carte arrêtée.")
-                            .foregroundStyle(model.clientRunning ? Color.secondary : Color.secondary)
+                            .foregroundStyle(.secondary)
                         Toggle("Faire passer Internet par cette carte", isOn: Binding(
                             get: { model.routeDefault },
                             set: { on in
@@ -802,8 +818,8 @@ struct Dashboard: View {
                         }
                         ForEach(model.networks) { network in
                             HStack {
-                                Image(systemName: network.secure ? "lock.fill" : "lock.open")
-                                    .foregroundStyle(.secondary)
+                                Image(systemName: network.bssid == model.connectedBSSID ? "checkmark.circle.fill" : (network.secure ? "lock.fill" : "lock.open"))
+                                    .foregroundStyle(network.bssid == model.connectedBSSID ? Color.green : .secondary)
                                 Text(network.ssid)
                                 Spacer()
                                 Text("\(network.signal) dBm").foregroundStyle(.secondary)
