@@ -36,7 +36,11 @@ build/mt76probe # ouvre la clé, charge le firmware, affiche ASIC/EEPROM/canaux
 ```
 
 `build/mt76probe` est le test de référence de cette partie : s'il liste les
-canaux et le réseau, la clé et la couche matérielle fonctionnent.
+canaux et le réseau, la clé et la couche matérielle fonctionnent. Il tourne
+**sans root** (accès USB en espace utilisateur).
+
+Vérifié sur la clé de test : firmware chargé, EEPROM lue, réception en 2,4 GHz
+(canaux 5 à 13) et en 5 GHz (canaux 36 et 44).
 
 ## Journal
 
