@@ -55,6 +55,8 @@ final class DashboardModel: ObservableObject {
     @Published var reservations: [Reservation] = []
     @Published var drivers: [String] = []
     @Published var routeDefault = UserDefaults.standard.bool(forKey: "routeDefault")
+    @Published var adapters: [String] = []
+    @Published var defaultIface = ""
     @Published var newMac = ""
     @Published var newIP = ""
 
@@ -149,6 +151,11 @@ final class DashboardModel: ObservableObject {
         poolLast = dhcp("end", or: "192.168.77.136")
         poolLease = dhcp("lease", or: "3600")
         drivers = installedDrivers()
+        adapters = detectedAdapters()
+        defaultIface = run("/sbin/route", ["-n", "get", "default"])
+            .components(separatedBy: "\n")
+            .first { $0.contains("interface:") }?
+            .components(separatedBy: ":").last?.trimmingCharacters(in: .whitespaces) ?? ""
         reservations = dhcpFile().components(separatedBy: "\n").compactMap { line in
             guard line.hasPrefix("reserve=") else { return nil }
             let rest = line.dropFirst("reserve=".count)
@@ -552,9 +559,44 @@ final class DashboardModel: ObservableObject {
             try FileManager.default.copyItem(at: url, to: dst)
             message = "Pilote \"\(url.lastPathComponent)\" importé. Il sera chargé au prochain démarrage de la carte."
             drivers = installedDrivers()
+        adapters = detectedAdapters()
+        defaultIface = run("/sbin/route", ["-n", "get", "default"])
+            .components(separatedBy: "\n")
+            .first { $0.contains("interface:") }?
+            .components(separatedBy: ":").last?.trimmingCharacters(in: .whitespaces) ?? ""
         } catch {
             message = "Import impossible : " + error.localizedDescription
         }
+    }
+
+    /// Every supported adapter on the USB bus, ready for several keys.
+    func detectedAdapters() -> [String] {
+        let ids: [(Int, Int, String)] = [
+            (0x0846, 0x9053, "Netgear A6210"), (0x0846, 0x9014, "Netgear WNDA3100v3"),
+            (0x0e8d, 0x7612, "Generic MT7612U"), (0x0e8d, 0x7632, "HC-M7662BU1"),
+            (0x0b05, 0x1833, "Asus USB-AC54"), (0x0b05, 0x17eb, "Asus USB-AC55"),
+            (0x0b05, 0x180b, "Asus USB-N53 B1"), (0x057c, 0x8503, "AVM FRITZ!WLAN AC860"),
+            (0x7392, 0xb711, "Edimax EW-7722UAC"), (0x056e, 0x400a, "ELECOM WDC-867SU3S"),
+            (0x2c4e, 0x0103, "Mercury UD13"), (0x2357, 0x0137, "TP-Link TL-WDN6200"),
+        ]
+        func number(_ block: String, _ key: String) -> Int? {
+            for line in block.components(separatedBy: "\n") where line.contains("\"" + key + "\"") {
+                let parts = line.components(separatedBy: "=")
+                if parts.count == 2 {
+                    return Int(parts[1].trimmingCharacters(in: .whitespaces))
+                }
+            }
+            return nil
+        }
+        let out = run("/usr/sbin/ioreg", ["-p", "IOUSB", "-l", "-w0"])
+        var found: [String] = []
+        for block in out.components(separatedBy: "+-o ") where block.contains("IOUSBHostDevice") {
+            guard let vid = number(block, "idVendor"), let pid = number(block, "idProduct") else { continue }
+            if let entry = ids.first(where: { $0.0 == vid && $0.1 == pid }) {
+                found.append(entry.2)
+            }
+        }
+        return found
     }
 
     func installedDrivers() -> [String] {
@@ -669,6 +711,18 @@ struct Dashboard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(6)
                 }
+            }
+
+            GroupBox("Clés et réseau") {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(model.adapters.isEmpty ? "Aucune clé compatible détectée"
+                         : "\(model.adapters.count) clé(s) : " + model.adapters.joined(separator: ", "))
+                        .foregroundStyle(.secondary)
+                    Text("Sortie par défaut du Mac : " + (model.defaultIface.isEmpty ? "aucune" : model.defaultIface))
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(6)
             }
 
             if model.mode == 1 {
