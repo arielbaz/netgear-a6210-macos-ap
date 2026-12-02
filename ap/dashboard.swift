@@ -543,23 +543,32 @@ final class DashboardModel: ObservableObject {
         return found
     }
 
-    func promptJoin(_ network: WifiNetwork) {
-        var password = ""
-        if network.secure {
-            let field = NSSecureTextField(string: "")
-            field.frame = NSRect(x: 0, y: 0, width: 260, height: 24)
-            let a = NSAlert()
-            a.messageText = "Mot de passe de \(network.ssid)"
-            a.informativeText = "La carte se connectera à ce réseau, pas le Wi-Fi du Mac."
-            a.accessoryView = field
-            a.addButton(withTitle: "Connecter")
-            a.addButton(withTitle: "Annuler")
-            NSApp.activate(ignoringOtherApps: true)
-            guard a.runModal() == .alertFirstButtonReturn else { return }
-            password = field.stringValue
-            guard password.count >= 8 else { message = "Mot de passe trop court."; return }
+    // The join dialog is a SwiftUI alert, not an AppKit one.
+    @Published var joinTarget: WifiNetwork?
+    @Published var joinPassword = ""
+
+    var joinVisible: Binding<Bool> {
+        Binding(get: { self.joinTarget != nil },
+                set: { if !$0 { self.joinTarget = nil } })
+    }
+
+    func beginJoin(_ network: WifiNetwork) {
+        joinPassword = ""
+        joinTarget = network
+    }
+
+    func confirmJoin() {
+        guard let network = joinTarget else { return }
+        if network.secure && joinPassword.count < 8 {
+            message = "Mot de passe trop court (8 caractères minimum)."
+            return
         }
-        join(network, password: password)
+        joinTarget = nil
+        join(network, password: network.secure ? joinPassword : "")
+    }
+
+    func cancelJoin() {
+        joinTarget = nil
     }
 
     func join(_ network: WifiNetwork, password: String) {
@@ -772,7 +781,7 @@ struct Dashboard: View {
                                 Text(network.ssid)
                                 Spacer()
                                 Text("\(network.signal) dBm").foregroundStyle(.secondary)
-                                Button("Connecter") { model.promptJoin(network) }
+                                Button("Connecter") { model.beginJoin(network) }
                             }
                         }
                     }
@@ -896,5 +905,14 @@ struct Dashboard: View {
         }
         .frame(minWidth: 540, maxWidth: 740)
         .frame(minHeight: 460, maxHeight: 800)
+        .alert("Mot de passe", isPresented: model.joinVisible) {
+            if let network = model.joinTarget, network.secure {
+                SecureField("Mot de passe (8 caractères min.)", text: $model.joinPassword)
+            }
+            Button("Connecter") { model.confirmJoin() }
+            Button("Annuler", role: .cancel) { model.cancelJoin() }
+        } message: {
+            Text(model.joinTarget?.ssid ?? "")
+        }
     }
 }
