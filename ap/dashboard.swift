@@ -54,6 +54,7 @@ final class DashboardModel: ObservableObject {
     @Published var maxClients = "32"
     @Published var reservations: [Reservation] = []
     @Published var drivers: [String] = []
+    @Published var routeDefault = UserDefaults.standard.bool(forKey: "routeDefault")
     @Published var newMac = ""
     @Published var newIP = ""
 
@@ -237,6 +238,14 @@ final class DashboardModel: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
             self?.busy = false
             self?.reload()
+        }
+    }
+
+    func writeRequest(_ request: String) {
+        do {
+            try (request + "\n").write(toFile: helper + "/inbox/req", atomically: true, encoding: .utf8)
+        } catch {
+            message = error.localizedDescription
         }
     }
 
@@ -618,6 +627,14 @@ struct Dashboard: View {
                              ? "Carte active : une interface (utun) apparaît dans Réglages > Réseau."
                              : "Carte arrêtée.")
                             .foregroundStyle(model.clientRunning ? Color.secondary : Color.secondary)
+                        Toggle("Faire passer Internet par cette carte", isOn: Binding(
+                            get: { model.routeDefault },
+                            set: { on in
+                                model.routeDefault = on
+                                UserDefaults.standard.set(on, forKey: "routeDefault")
+                                model.stopClient()
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { model.startClient() }
+                            }))
                         HStack {
                             if model.busy { ProgressView().controlSize(.small) }
                             Button("Journal") { model.openClientLog() }
