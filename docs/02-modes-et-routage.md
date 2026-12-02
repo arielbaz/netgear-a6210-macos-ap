@@ -144,6 +144,16 @@ sous-trames A-MPDU par numéro de séquence, avec une fenêtre de 16 trames et u
 délai de 100 ms avant de sauter une trame manquante. Le matériel est prévenu par
 `mt_dev_set_rx_ba()`. Non testé en charge.
 
+## Vérifier le mode carte
+
+```sh
+scripts/card-test.sh          # 40 s : démon, interface, association, bail DHCP
+scripts/card-test.sh 90
+```
+
+Le script passe par le service root (aucun mot de passe), lit
+`/var/log/a6210-card.log` et arrête la carte à la fin.
+
 ## Routage
 
 `scripts/route.sh` (installé par le paquet) :
