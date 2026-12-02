@@ -1133,28 +1133,30 @@ struct AddressingView: View {
     }
 }
 
-/// The QR code over the whole screen; a click or any key closes it.
+/// The QR code in a small card; a click, any key or clicking elsewhere closes it.
 final class QRPreview: NSPanel {
     private static var current: QRPreview?
 
     static func show(_ code: NSImage, network: String) {
         guard let screen = NSApp.keyWindow?.screen ?? NSScreen.main else { return }
         current?.orderOut(nil)
-        let panel = QRPreview(contentRect: screen.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        let size = NSSize(width: 280, height: 320)
+        let origin = NSPoint(x: screen.frame.midX - size.width / 2, y: screen.frame.midY - size.height / 2)
+        let panel = QRPreview(contentRect: NSRect(origin: origin, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
         panel.isReleasedWhenClosed = false
         panel.level = .modalPanel
         panel.isOpaque = false
-        panel.backgroundColor = NSColor.black.withAlphaComponent(0.75)
-        let side: CGFloat = 220
-        panel.contentView = NSHostingView(rootView: VStack(spacing: 16) {
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.contentView = NSHostingView(rootView: VStack(spacing: 8) {
             Image(nsImage: code).interpolation(.none).resizable()
-                .frame(width: side, height: side)
-                .padding(20).background(Color.white, in: RoundedRectangle(cornerRadius: 16))
-            Text(network).font(.title.bold())
-            Text("Cliquer ou appuyer sur une touche pour fermer").font(.callout)
+                .frame(width: 220, height: 220)
+                .padding(10).background(Color.white, in: RoundedRectangle(cornerRadius: 12))
+            Text(network).font(.headline)
+            Text("Cliquer pour fermer").font(.caption).foregroundStyle(.secondary)
         }
-        .foregroundStyle(.white)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
         .contentShape(Rectangle())
         .onTapGesture { QRPreview.dismiss() })
         current = panel
@@ -1167,6 +1169,7 @@ final class QRPreview: NSPanel {
     }
 
     override var canBecomeKey: Bool { true }
+    override func resignKey() { super.resignKey(); Self.dismiss() }
     override func keyDown(with event: NSEvent) { Self.dismiss() }
     override func cancelOperation(_ sender: Any?) { Self.dismiss() }
 }
