@@ -40,6 +40,7 @@ final class DashboardModel: ObservableObject {
     @Published var joinTarget: Network.ID?
     @Published var joinPassword = ""
     private var lastLink: String?
+    private var lastRoam = Date.distantPast
     var menuOpen = false
     /// Joining and leaving wait for the daemon: apart from scans and commands.
     private let linkQueue = DispatchQueue(label: "a6210.link", qos: .userInitiated)
@@ -213,10 +214,23 @@ final class DashboardModel: ObservableObject {
                 self.wired = wired
                 self.networks = networks
                 self.savedSSIDs = saved
+                self.preferFiveGHz()
                 self.journal(clientRunning: clientRunning, running: running, ssid: connectedSSID)
             }
         }
         DispatchQueue.global(qos: .userInitiated).async(execute: work)
+    }
+
+    /// At most every five minutes, so that a poor 5 GHz link is not retried
+    /// over and over.
+    private func preferFiveGHz() {
+        guard clientRunning, connectedSSID != nil, connectingSSID == nil, !busy,
+              UserDefaults.standard.object(forKey: "prefer5GHz") as? Bool ?? true,
+              Date().timeIntervalSince(lastRoam) > 300 else { return }
+        linkQueue.async { [weak self] in
+            guard (try? Client().preferFiveGHz()) == true else { return }
+            DispatchQueue.main.async { self?.lastRoam = Date() }
+        }
     }
 
     static let journalURL = FileManager.default.homeDirectoryForCurrentUser
@@ -988,6 +1002,7 @@ struct AddressingView: View {
     @State private var importing = false
     @State private var importResult = ""
     @AppStorage("iconStyle") private var iconStyle = "auto"
+    @AppStorage("prefer5GHz") private var prefer5GHz = true
 
     private struct DriverDescription: Decodable {
         let name: String
@@ -1103,6 +1118,12 @@ struct AddressingView: View {
                 TextField("Serveurs DNS (vide : automatiques)", text: $dns)
                 Button("Appliquer") { apply() }
                 if !result.isEmpty { Text(result).foregroundStyle(.secondary) }
+            }
+            Section {
+                Toggle("Préférer le 5 GHz", isOn: $prefer5GHz)
+            } footer: {
+                Text("Quitte le 2,4 GHz quand le même réseau est bien reçu en 5 GHz (-70 dBm ou mieux).")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Section {
                 Picker("Icône de la barre de menu", selection: $iconStyle) {

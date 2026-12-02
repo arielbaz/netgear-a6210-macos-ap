@@ -180,6 +180,26 @@ public final class Client {
         return try scanResults()
     }
 
+    /// On 2.4 GHz, moves to the strongest 5 GHz access point of the same network
+    /// if it is heard well enough. Nothing is saved or restricted: the daemon
+    /// stays free to come back.
+    public func preferFiveGHz(minimumSignal: Int = -70) throws -> Bool {
+        let now = try status()
+        guard now["wpa_state"] == "COMPLETED", let name = now["ssid"],
+              let frequency = Int(now["freq"] ?? ""), frequency < 3000 else { return false }
+        var best: (bssid: String, signal: Int)?
+        for line in try control.request("SCAN_RESULTS").split(separator: "\n").dropFirst() {
+            let fields = line.split(separator: "\t", omittingEmptySubsequences: false)
+            guard fields.count >= 5, String(fields[4]) == name,
+                  let f = Int(fields[1]), f > 5000,
+                  let signal = Int(fields[2]), signal >= minimumSignal else { continue }
+            if best.map({ $0.signal < signal }) ?? true { best = (String(fields[0]), signal) }
+        }
+        guard let best else { return false }
+        try control.command("ROAM \(best.bssid)")
+        return true
+    }
+
     public func savedNetworks() throws -> [SavedNetwork] {
         try control.request("LIST_NETWORKS").split(separator: "\n").dropFirst().compactMap {
             let fields = $0.split(separator: "\t", omittingEmptySubsequences: false)
