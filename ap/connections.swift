@@ -111,6 +111,12 @@ enum ServiceOrder {
     }
 }
 
+private struct Link: Hashable, Identifiable {
+    var from: String
+    var to: String
+    var id: String { from + ">" + to }
+}
+
 private struct Anchors: PreferenceKey {
     static let defaultValue: [String: Anchor<CGRect>] = [:]
     static func reduce(value: inout [String: Anchor<CGRect>], nextValue: () -> [String: Anchor<CGRect>]) {
@@ -124,24 +130,36 @@ struct ConnectionsView: View {
     @State private var keys: [Key] = []
     @State private var keyFirst = false
     @State private var switching = false
+    /// The first card clicked, waiting for the second.
     @State private var from: String?
-    @State private var to: String?
+    @State private var links: [Link] = []
     private static let timer = Timer.publish(every: 4, on: .main, in: .common).autoconnect()
 
     private func port(_ id: String?) -> Port? { ports.first { $0.id == id } }
 
     var body: some View {
         VStack(spacing: 12) {
-            Text("Clique la connexion qui donne Internet, puis celle qui doit le recevoir.")
-                .font(.callout).foregroundStyle(.secondary)
+            HStack(alignment: .top) {
+                Text("Clique le départ puis l'arrivée, interfaces ou Mac, pour tracer une flèche.")
+                    .font(.callout).foregroundStyle(.secondary)
+                Spacer()
+                Button { refresh() } label: { Label("Actualiser", systemImage: "arrow.clockwise") }
+                    .help("Actualiser les interfaces")
+            }
             ScrollView {
                 HStack(alignment: .center, spacing: 44) {
                     devices
                     column("Interfaces", ports)
-                    VStack {
-                        Image(systemName: "laptopcomputer").font(.system(size: 40))
-                        Text("Mac").font(.caption)
+                    Button { pick("mac") } label: {
+                        VStack {
+                            Image(systemName: "laptopcomputer").font(.system(size: 40))
+                            Text("Mac").font(.caption)
+                        }
+                        .padding(6)
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.blue, lineWidth: from == "mac" ? 3 : 0))
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                     .anchorPreference(key: Anchors.self, value: .bounds) { ["mac": $0] }
                 }
                 .frame(maxWidth: .infinity)
@@ -179,8 +197,10 @@ struct ConnectionsView: View {
                 }
                 .overlayPreferenceValue(Anchors.self) { anchors in
                     GeometryReader { geometry in
-                        if let from, let to, let a = anchors[from], let b = anchors[to] {
-                            share(geometry[a], geometry[b])
+                        ForEach(links) { link in
+                            if let a = anchors[link.from], let b = anchors[link.to] {
+                                share(geometry[a], geometry[b])
+                            }
                         }
                     }
                     .allowsHitTesting(false)
@@ -206,12 +226,18 @@ struct ConnectionsView: View {
                     .foregroundStyle(.green)
             }
             if ports.isEmpty { Text("Aucune connexion branchée").foregroundStyle(.secondary) }
-            if let a = port(from), let b = port(to) {
-                Text("Partager « \(a.name) » (\(a.id)) vers « \(b.name) » (\(b.id))").bold()
-                Text("Pas encore actif : dans Partage Internet, choisis ces deux connexions et active-le.")
+            if !links.isEmpty {
+                ForEach(links) { link in
+                    HStack {
+                        Text("\(title(link.from)) → \(title(link.to))")
+                        Button { links.removeAll { $0 == link } } label: { Image(systemName: "xmark.circle.fill") }
+                            .buttonStyle(.borderless)
+                    }
+                }
+                Text("Les flèches sont un schéma : elles ne changent encore rien au réseau.")
                     .font(.caption).foregroundStyle(.secondary)
                 HStack {
-                    Button("Effacer") { from = nil; to = nil }
+                    Button("Tout effacer") { links = []; from = nil }
                     Button("Ouvrir les réglages de partage…") {
                         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Sharing-Settings.extension")!)
                     }
@@ -258,8 +284,7 @@ struct ConnectionsView: View {
                         Text(port.virtual ? "Virtuelle" : port.name == "Network Manager" ? "Via la clé USB" : "Matérielle")
                             .font(.caption2.bold()).foregroundStyle(port.virtual ? Color.purple : Color.teal)
                         if port.internet { badge("Internet du Mac", .green) }
-                        if port.id == from { badge("1 · Source", .blue) }
-                        if port.id == to { badge("2 · Destination", .orange) }
+                        if port.id == from { badge("Départ", .blue) }
                         Text(port.name).lineLimit(1)
                         Text("\(port.id) · \(port.up ? (port.ip ?? "sans adresse IP") : "désactivée ou sans lien")").font(.caption).foregroundStyle(.secondary)
                     }
@@ -267,9 +292,9 @@ struct ConnectionsView: View {
                     .padding(8)
                     .background((port.virtual ? Color.purple : Color.teal).opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
                     .overlay(RoundedRectangle(cornerRadius: 10)
-                        .stroke(port.id == from ? Color.blue : port.id == to ? Color.orange
+                        .stroke(port.id == from ? Color.blue
                                 : (port.virtual ? Color.purple : Color.teal).opacity(0.6),
-                                style: StrokeStyle(lineWidth: port.id == from || port.id == to ? 3 : 1,
+                                style: StrokeStyle(lineWidth: port.id == from ? 3 : 1,
                                                    dash: port.virtual ? [5, 3] : [])))
                 }
                 .buttonStyle(.plain)
@@ -295,9 +320,10 @@ struct ConnectionsView: View {
     /// From the first card to the second: a curve that goes from blue to
     /// orange, with arrowheads along it.
     private func share(_ a: CGRect, _ b: CGRect) -> some View {
-        /* Bent out to the left of the interfaces. */
-        let start = CGPoint(x: a.minX, y: a.midY + 14), end = CGPoint(x: b.minX, y: b.midY + 14)
-        let bend = CGPoint(x: min(start.x, end.x) - 80, y: (start.y + end.y) / 2)
+        let dx = b.midX - a.midX, dy = b.midY - a.midY, length = max(1, hypot(dx, dy))
+        let bend = CGPoint(x: (a.midX + b.midX) / 2 - dy / length * 90,
+                           y: (a.midY + b.midY) / 2 + dx / length * 90)
+        let start = edge(a, toward: bend), end = edge(b, toward: bend)
         let colours = Gradient(colors: [.blue, .orange])
         let paint = LinearGradient(gradient: colours, startPoint: .top, endPoint: .bottom)
         return ZStack {
@@ -311,6 +337,17 @@ struct ConnectionsView: View {
             arrow(start, bend, end, at: 0.65).fill(Color.orange)
             arrow(start, bend, end, at: 1).fill(Color.orange)
         }
+    }
+
+    /// Where the line from the card's centre to the point leaves the card.
+    private func edge(_ rect: CGRect, toward point: CGPoint) -> CGPoint {
+        let dx = point.x - rect.midX, dy = point.y - rect.midY
+        let t = min(1, 1 / max(abs(dx) / (rect.width / 2), abs(dy) / (rect.height / 2), 0.001))
+        return CGPoint(x: rect.midX + dx * t, y: rect.midY + dy * t)
+    }
+
+    private func title(_ id: String) -> String {
+        id == "mac" ? "Mac" : port(id)?.name ?? id
     }
 
     /// An arrowhead on the quadratic curve a-c-b, pointing toward b.
@@ -332,9 +369,10 @@ struct ConnectionsView: View {
     }
 
     private func pick(_ id: String) {
-        if from == nil || to != nil { from = id; to = nil }
-        else if from == id { from = nil }
-        else { to = id }
+        guard let start = from else { from = id; return }
+        from = nil
+        let link = Link(from: start, to: id)
+        if start != id && !links.contains(link) { links.append(link) }
     }
 
     private func refresh() {
@@ -346,8 +384,9 @@ struct ConnectionsView: View {
                 ports = found
                 keys = plugged
                 if !switching { keyFirst = first }
-                if !found.contains(where: { $0.id == from }) { from = nil; to = nil }
-                if to != nil && !found.contains(where: { $0.id == to }) { to = nil }
+                let ids = Set(found.map(\.id) + ["mac"])
+                if let start = from, !ids.contains(start) { from = nil }
+                links.removeAll { !ids.contains($0.from) || !ids.contains($0.to) }
             }
             return ""
         }) { _ in }
