@@ -96,6 +96,27 @@ func splitIcon(_ bars: Int) -> NSImage {
     return image
 }
 
+/// Three levels like the system's fan, but ending in a round dot, so that the
+/// two are not mistaken for each other in the menu bar.
+func dotIcon() -> NSImage {
+    let image = NSImage(size: NSSize(width: 20, height: 16), flipped: false) { _ in
+        let center = NSPoint(x: 10, y: 3)
+        NSColor.black.set()
+        NSBezierPath(ovalIn: NSRect(x: center.x - 2.4, y: center.y - 2.4, width: 4.8, height: 4.8)).fill()
+        for radius in [6.2, 10.6] {
+            let arc = NSBezierPath()
+            arc.appendArc(withCenter: center, radius: radius, startAngle: 44, endAngle: 136)
+            arc.lineWidth = 2.6
+            arc.lineCapStyle = .round
+            arc.stroke()
+        }
+        return true
+    }
+    image.isTemplate = true
+    image.accessibilityDescription = "Wi-Fi"
+    return image
+}
+
 // "--icon DIR" renders the application icon set, used by menu.sh.
 func writeIcons(_ dir: String) throws {
     for base in [16, 32, 128, 256, 512] {
@@ -133,8 +154,7 @@ struct RepeaterApp: App {
         } label: {
             /* The Wi-Fi fan for the card, the router for the access point. */
             if iconStyle == "auto" && model.mode == 1 && (model.plugged || model.clientRunning) {
-                /* The system's own fan. */
-                Image(systemName: "wifi")
+                Image(nsImage: dotIcon())
             } else if iconStyle == "auto" && model.keys >= 2 {
                 Image(nsImage: splitIcon(model.bars))
             } else if iconStyle == "auto" && model.keys == 0 && !model.running && !model.clientRunning && model.wired {
