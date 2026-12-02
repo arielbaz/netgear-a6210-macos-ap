@@ -70,6 +70,7 @@ struct mtap_sta {
 
 struct mtap {
 	struct hostapd_data *hapd;
+	bool button_down;
 	mt_usb *usb;
 	mt_dev *volatile dev;
 	int pipe[2];
@@ -928,6 +929,20 @@ static void mtap_beacon(void *eloop_ctx, void *timeout_ctx)
 	eloop_register_timeout(0, 102400, mtap_beacon, ap, NULL);
 }
 
+/* The adapter's own button opens WPS, like the one in the application. */
+static void mtap_button(void *eloop_ctx, void *timeout_ctx)
+{
+	struct mtap *ap = eloop_ctx;
+	bool down = mt_dev_wps_button(ap->dev);
+
+	if (down && !ap->button_down) {
+		printf("mtap: WPS button pressed\n");
+		wpa_supplicant_event(ap->hapd, EVENT_WPS_BUTTON_PUSHED, NULL);
+	}
+	ap->button_down = down;
+	eloop_register_timeout(0, 200000, mtap_button, ap, NULL);
+}
+
 static void * mtap_init(struct hostapd_data *hapd, struct wpa_init_params *params)
 {
 	struct mtap *ap = os_zalloc(sizeof(*ap));
@@ -975,6 +990,9 @@ static void * mtap_init(struct hostapd_data *hapd, struct wpa_init_params *param
 	os_memcpy(params->own_addr, ap->mac, ETH_ALEN);
 	eloop_register_read_sock(ap->pipe[0], mtap_receive, ap, NULL);
 	eloop_register_timeout(0, 100000, mtap_beacon, ap, NULL);
+	/* Only on the adapter where the bit was observed. */
+	if (strstr(mt_usb_description(ap->usb), "0846:9053"))
+		eloop_register_timeout(0, 200000, mtap_button, ap, NULL);
 	return ap;
 fail:
 	if (ap->usb)
@@ -991,6 +1009,7 @@ static void mtap_deinit(void *priv)
 	mt_dev *d = ap->dev;
 
 	eloop_cancel_timeout(mtap_beacon, ap, NULL);
+	eloop_cancel_timeout(mtap_button, ap, NULL);
 	eloop_cancel_timeout(mtap_tx_status, ap, ELOOP_ALL_CTX);
 	eloop_unregister_read_sock(ap->pipe[0]);
 	mt_dev_close(d);

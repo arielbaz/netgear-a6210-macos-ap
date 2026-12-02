@@ -871,6 +871,18 @@ struct MainWindow: View {
     private var accessPoint: some View {
         Form {
             Section {
+                Toggle("Point d'accès activé", isOn: Binding(
+                    get: { model.mode == 0 && model.running },
+                    set: { on in
+                        if !on { model.stop() }
+                        else if model.mode == 1 && model.clientRunning { model.switchMode() }
+                        else { model.mode = 0; model.start() }
+                    }))
+                    .toggleStyle(.switch)
+                    .disabled(model.busy || (!model.plugged && !model.running))
+                if model.busy { ProgressView().controlSize(.small) }
+            }
+            Section {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     let left = Int(model.wpsEnd.timeIntervalSince(context.date).rounded(.up))
                     Button { model.startWPS() } label: {
@@ -942,6 +954,7 @@ struct MainWindow: View {
             devices
         }
         .formStyle(.grouped)
+        .onChange(of: model.mode) { _, new in UserDefaults.standard.set(new, forKey: "mode") }
         /* Saved as soon as something changes; an incomplete entry only shows why. */
         .onChange(of: [model.editSSID, model.editPassword, String(model.editBand), model.maxClients]) {
             model.saveSettings()

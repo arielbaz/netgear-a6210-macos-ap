@@ -1,44 +1,46 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /*
  * Looks for the register bit that follows the adapter's WPS push button: it
- * reads the GPIO area for 30 seconds and prints every change. Read only. The
+ * reads the configuration registers for 10 seconds and prints every change. Read only. The
  * daemon must not be holding the adapter.
  */
 #include <stdio.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "mt_usb.h"
 
-static const unsigned regs[] = { 0x0080, 0x0084, 0x0088, 0x008c, 0x0090 };
-#define N (sizeof(regs) / sizeof(regs[0]))
+/* 0x0000 to 0x02fc */
+#define N 192
 
 int main(void)
 {
 	mt_usb *u;
 	char err[256] = "";
 	unsigned last[N] = { 0 };
+	int changes[N] = { 0 };
 
 	if (mt_usb_open(&u, err, sizeof(err))) {
 		fprintf(stderr, "cannot open the adapter: %s\n", err);
 		return 1;
 	}
-	printf("Press the WPS button a few times during the next 30 seconds.\n");
+	printf("Press the WPS button a few times during the next 10 seconds.\n");
 	fflush(stdout);
-	for (int t = 0; t < 600; t++) {
+	time_t end = time(NULL) + 10;
+	for (int pass = 0; !pass || time(NULL) < end; pass++) {
 		for (unsigned i = 0; i < N; i++) {
 			unsigned char b[4];
 			/* MT_VEND_MULTI_READ */
-			if (mt_usb_control(u, 0xc0, 0x07, 0, regs[i], b, 4, 500) != 4)
+			if (mt_usb_control(u, 0xc0, 0x07, 0, i * 4, b, 4, 200) != 4)
 				continue;
 			unsigned v = b[0] | b[1] << 8 | b[2] << 16 | (unsigned)b[3] << 24;
-			if (t && v != last[i])
-				printf("%5.2f s  reg %04x  %08x -> %08x\n", t * 0.05, regs[i], last[i], v);
-			else if (!t)
-				printf("start    reg %04x  %08x\n", regs[i], v);
+			/* Counters change all the time: only the first few. */
+			if (pass && v != last[i] && ++changes[i] <= 6)
+				printf("pass %d  reg %04x  %08x -> %08x\n", pass, i * 4, last[i], v);
 			last[i] = v;
 		}
 		fflush(stdout);
-		usleep(50000);
+		usleep(20000);
 	}
 	mt_usb_close(u);
 	return 0;

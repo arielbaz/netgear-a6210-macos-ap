@@ -786,6 +786,16 @@ void mt_dev_scan_done(mt_dev *d)
 		d->x.cal.low_gain = -1;
 }
 
+/* Found by watching the registers of a Netgear A6210 (0846:9053) while
+ * pressing its button; other adapters are not known to use this bit. */
+bool mt_dev_wps_button(mt_dev *d)
+{
+	struct mt76_dev *dev = &d->x.mt76;
+	u32 val = mt76_rr(dev, 0x01c0);
+
+	return val != ~0u && (val & BIT(11));
+}
+
 uint16_t mt_dev_eeprom_word(mt_dev *d, unsigned offset)
 {
 	if (!d || (offset & 1) || offset + 1 >= __MT_EE_MAX)

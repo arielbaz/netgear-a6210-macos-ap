@@ -113,6 +113,8 @@ int mt_dev_find_channel(const mt_dev *d, int freq);
 
 /* A 16-bit word of the EEPROM image, or 0xffff when the offset is invalid. */
 uint16_t mt_dev_eeprom_word(mt_dev *d, unsigned offset);
+/* True while the adapter's WPS push button is held down. */
+bool mt_dev_wps_button(mt_dev *d);
 
 int mt_dev_start(mt_dev *d);
 void mt_dev_stop(mt_dev *d);
