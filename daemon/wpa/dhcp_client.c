@@ -206,7 +206,10 @@ bool dhcp_input(struct dhcp_client *c, const uint8_t *frame, size_t len)
 	ip = frame + 14;
 	if (ip[9] != 17)
 		return false;
-	udp = ip + 20;
+	size_t ihl = (size_t) (ip[0] & 0x0f) * 4;
+	if (ihl < 20 || 14 + ihl + 8 + 240 > len)
+		return false;
+	udp = ip + ihl;
 	if (((udp[0] << 8) | udp[1]) != 67 || ((udp[2] << 8) | udp[3]) != 68)
 		return false;
 	b = udp + 8;

@@ -198,8 +198,10 @@ static void drv_netif_readable(int sock, void *eloop_ctx, void *sock_ctx)
 static void drv_dhcp_tx(void *ctx, const u8 *frame, size_t len)
 {
 	struct mt76_drv *drv = ctx;
+	int r = wlan_send_ethernet(drv->wl, frame, len);
 
-	wlan_send_ethernet(drv->wl, frame, len);
+	if (r)
+		wpa_printf(MSG_DEBUG, "mt76: dhcp frame not sent: %d", r);
 }
 
 static void drv_dhcp_bound(void *ctx, const char *ip, const char *mask,
@@ -923,6 +925,8 @@ static int drv_set_supp_port(void *priv, int authorized)
 	struct mt76_drv *drv = priv;
 
 	wlan_set_authorized(drv->wl, authorized);
+	if (authorized && drv->dhcp)
+		dhcp_start(drv->dhcp, drv_now_ms(drv));
 	drv_kick(drv);
 	return 0;
 }
