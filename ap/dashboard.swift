@@ -873,6 +873,7 @@ struct Dashboard: View {
         }
         .padding(18)
         }
-        .frame(minWidth: 560, minHeight: 520, maxHeight: 760)
+        .frame(minWidth: 540, maxWidth: 740)
+        .frame(minHeight: 460, maxHeight: 800)
     }
 }

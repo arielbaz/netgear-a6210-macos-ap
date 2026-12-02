@@ -160,11 +160,15 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let model = dashboardModel ?? DashboardModel(root: root)
         dashboardModel = model
         if dashboardWindow == nil {
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 620),
-                                  styleMask: [.titled, .closable, .miniaturizable, .resizable],
-                                  backing: .buffered, defer: false)
+            let hosting = NSHostingController(rootView: Dashboard(model: model))
+            hosting.sizingOptions = [.preferredContentSize, .minSize, .maxSize]
+            let window = NSWindow(contentViewController: hosting)
             window.title = "Wi-Fi Repeater"
-            window.contentView = NSHostingView(rootView: Dashboard(model: model))
+            window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+            window.setContentSize(NSSize(width: 600, height: 660))
+            window.minSize = NSSize(width: 560, height: 480)
+            window.maxSize = NSSize(width: 760, height: 820)
+            window.isReleasedWhenClosed = false
             window.center()
             dashboardWindow = window
         }
