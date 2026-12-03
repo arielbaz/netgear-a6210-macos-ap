@@ -112,6 +112,53 @@ enum ServiceOrder {
     }
 }
 
+/// What an arrow really does once applied.
+enum LinkAction: Equatable {
+    case priority(service: String)                  // interface → Mac
+    case share(service: String, device: String)     // interface → key, as access point
+    case unsupported(String)
+
+    var summary: String {
+        switch self {
+        case .priority(let service): return "Le Mac prend Internet par « \(service) »."
+        case .share(let service, _): return "Internet de « \(service) » diffusé en Wi-Fi par la clé."
+        case .unsupported(let why): return why
+        }
+    }
+}
+
+/// Applies an arrow, checks that it works, and puts things back if it does not.
+enum LinkRunner {
+    struct Before {
+        var order: [String]
+        var apRunning: Bool
+        var clientRunning: Bool
+        var mode: Int
+    }
+
+    static func reorder(_ order: [String], run: (String, [String]) -> String) {
+        _ = run("/usr/sbin/networksetup", ["-ordernetworkservices"] + order)
+    }
+
+    static func defaultDevice(run: (String, [String]) -> String) -> String? {
+        run("/sbin/route", ["-n", "get", "default"]).split(separator: "\n")
+            .first { $0.contains("interface:") }?.split(separator: " ").last.map(String.init)
+    }
+
+    /// Waits for the default route to be on the device and to reach the Internet.
+    static func online(_ device: String, seconds: Int, run: (String, [String]) -> String) -> Bool {
+        let end = Date().addingTimeInterval(TimeInterval(seconds))
+        while Date() < end {
+            if defaultDevice(run: run) == device,
+               run("/sbin/ping", ["-c", "1", "-t", "2", "1.1.1.1"]).contains(" 0.0% packet loss") {
+                return true
+            }
+            Thread.sleep(forTimeInterval: 1)
+        }
+        return false
+    }
+}
+
 /// Posts a notification as soon as macOS reports that an interface, an address
 /// or the default route changed.
 final class NetworkWatcher {
@@ -153,6 +200,11 @@ struct ConnectionsView: View {
     /// The first card clicked, waiting for the second.
     @State private var from: String?
     @State private var links: [Link] = []
+    @State private var applied: Link?
+    @State private var failed: Link?
+    @State private var working = false
+    @State private var outcome = ""
+    @State private var before: LinkRunner.Before?
     private static let timer = Timer.publish(every: 4, on: .main, in: .common).autoconnect()
 
     private func port(_ id: String?) -> Port? { ports.first { $0.id == id } }
@@ -160,7 +212,7 @@ struct ConnectionsView: View {
     var body: some View {
         VStack(spacing: 12) {
             HStack(alignment: .top) {
-                Text("Clique le départ puis l'arrivée, interfaces ou Mac, pour tracer une flèche.")
+                Text("Clique le départ puis l'arrivée, trace la flèche, puis « Appliquer ».")
                     .font(.callout).foregroundStyle(.secondary)
                 Spacer()
                 Button { refresh() } label: { Label("Actualiser", systemImage: "arrow.clockwise") }
@@ -219,7 +271,7 @@ struct ConnectionsView: View {
                     GeometryReader { geometry in
                         ForEach(links) { link in
                             if let a = anchors[link.from], let b = anchors[link.to] {
-                                share(geometry[a], geometry[b])
+                                share(geometry[a], geometry[b], applied: link == applied, failed: link == failed)
                             }
                         }
                     }
@@ -248,23 +300,33 @@ struct ConnectionsView: View {
             if ports.isEmpty { Text("Aucune connexion branchée").foregroundStyle(.secondary) }
             if !links.isEmpty {
                 ForEach(links) { link in
+                    let action = action(for: link)
                     HStack {
-                        Text("\(title(link.from)) → \(title(link.to))")
-                        Button { links.removeAll { $0 == link } } label: { Image(systemName: "xmark.circle.fill") }
-                            .buttonStyle(.borderless)
-                    }
-                }
-                Text("Les flèches sont un schéma : elles ne changent encore rien au réseau.")
-                    .font(.caption).foregroundStyle(.secondary)
-                HStack {
-                    Button("Tout effacer") { links = []; from = nil }
-                    Button("Ouvrir les réglages de partage…") {
-                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Sharing-Settings.extension")!)
+                        VStack(alignment: .leading) {
+                            Text("\(title(link.from)) → \(title(link.to))")
+                            Text(action.summary).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        if link == applied {
+                            badge("Active", .green)
+                        } else {
+                            if case .unsupported = action {} else {
+                                Button("Appliquer") { apply(link) }.disabled(working || applied != nil)
+                            }
+                            Button { links.removeAll { $0 == link } } label: { Image(systemName: "xmark.circle.fill") }
+                                .buttonStyle(.borderless)
+                                .disabled(working)
+                        }
                     }
                 }
             } else {
                 Text("Vert : Internet vers le Mac · Turquoise : interface matérielle · Violet en tirets : virtuelle")
                     .font(.caption).foregroundStyle(.secondary)
+            }
+            if working { ProgressView("Application et vérification…").controlSize(.small) }
+            if !outcome.isEmpty { Text(outcome).font(.callout).foregroundStyle(failed == nil ? Color.secondary : Color.red) }
+            if !links.isEmpty || before != nil {
+                Button("Tout réinitialiser") { reset() }.disabled(working)
             }
         }
         .padding()
@@ -290,7 +352,10 @@ struct ConnectionsView: View {
                 .frame(width: 150)
                 .padding(8)
                 .background(Color.blue.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.blue, lineWidth: from == key.id ? 3 : 0))
                 .shadow(color: .blue.opacity(0.7), radius: 6)
+                .contentShape(Rectangle())
+                .onTapGesture { pick(key.id) }
                 .anchorPreference(key: Anchors.self, value: .bounds) { [key.id: $0] }
             }
         }
@@ -343,19 +408,19 @@ struct ConnectionsView: View {
 
     /// From the first card to the second: a curve that goes from blue to
     /// orange, with arrowheads along it.
-    private func share(_ a: CGRect, _ b: CGRect) -> some View {
+    private func share(_ a: CGRect, _ b: CGRect, applied: Bool, failed: Bool) -> some View {
         let dx = b.midX - a.midX, dy = b.midY - a.midY, length = max(1, hypot(dx, dy))
         let bend = CGPoint(x: (a.midX + b.midX) / 2 - dy / length * 90,
                            y: (a.midY + b.midY) / 2 + dx / length * 90)
         let start = edge(a, toward: bend), end = edge(b, toward: bend)
-        let colours = Gradient(colors: [.blue, .orange])
+        let colours = Gradient(colors: failed ? [.red, .red] : [.blue, .orange])
         let paint = LinearGradient(gradient: colours, startPoint: .top, endPoint: .bottom)
         return ZStack {
             Path { path in
                 path.move(to: start)
                 path.addQuadCurve(to: end, control: bend)
             }
-            .stroke(paint, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+            .stroke(paint, style: StrokeStyle(lineWidth: 4, lineCap: .round, dash: applied ? [] : [9, 7]))
             Circle().fill(Color.blue).frame(width: 11, height: 11).position(start)
             arrow(start, bend, end, at: 0.35).fill(Color.blue)
             arrow(start, bend, end, at: 0.65).fill(Color.orange)
@@ -371,7 +436,101 @@ struct ConnectionsView: View {
     }
 
     private func title(_ id: String) -> String {
-        id == "mac" ? "Mac" : port(id)?.name ?? id
+        id == "mac" ? "Mac" : port(id)?.name ?? keys.first { $0.id == id }?.name ?? id
+    }
+
+    private func action(for link: Link) -> LinkAction {
+        let source = link.from == "mac" ? ports.first(where: \.internet) : port(link.from)
+        let toKey = keys.contains { $0.id == link.to && $0.service != nil }
+            || port(link.to)?.name == "Network Manager"
+        guard let source, !source.virtual, source.id.hasPrefix("en") else {
+            return .unsupported("Pas encore possible depuis ce départ.")
+        }
+        guard source.up, source.ip != nil else { return .unsupported("« \(source.name) » n'a pas de connexion.") }
+        if link.to == "mac" { return .priority(service: source.name) }
+        guard toKey else { return .unsupported("Pas encore possible vers cette arrivée.") }
+        if source.name == "Network Manager" { return .unsupported("La clé ne peut pas recevoir et diffuser à la fois.") }
+        if !model.helped { return .unsupported("Installe d'abord le service (diffusion sans mot de passe).") }
+        return .share(service: source.name, device: source.id)
+    }
+
+    private func apply(_ link: Link) {
+        let action = action(for: link)
+        let device: String
+        let service: String
+        switch action {
+        case .priority(let name): service = name; device = port(link.from)?.id ?? ""
+        case .share(let name, let id): service = name; device = id
+        case .unsupported: return
+        }
+        let model = model
+        let state = LinkRunner.Before(order: ServiceOrder.names { model.run($0, $1) },
+                                      apRunning: model.running, clientRunning: model.clientRunning, mode: model.mode)
+        guard state.order.contains(service) else { outcome = "Service « \(service) » introuvable."; return }
+        working = true
+        failed = nil
+        outcome = ""
+        before = state
+        let sharing: Bool = { if case .share = action { return true } else { return false } }()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let run: (String, [String]) -> String = { model.run($0, $1) }
+            LinkRunner.reorder([service] + state.order.filter { $0 != service }, run: run)
+            var good = LinkRunner.online(device, seconds: 15, run: run)
+            if good && sharing {
+                /* An access point already up keeps its old source: restart it. */
+                if state.apRunning {
+                    DispatchQueue.main.sync { model.stop() }
+                    Thread.sleep(forTimeInterval: 4)
+                }
+                DispatchQueue.main.sync { model.mode = 0; model.start() }
+                good = false
+                for _ in 0..<30 where !good {
+                    Thread.sleep(forTimeInterval: 1)
+                    good = !run("/usr/bin/pgrep", ["-x", "hostapd"]).isEmpty
+                }
+                /* It must still be up, with the Mac online, a moment later. */
+                Thread.sleep(forTimeInterval: 8)
+                good = good && !run("/usr/bin/pgrep", ["-x", "hostapd"]).isEmpty
+                    && LinkRunner.online(device, seconds: 10, run: run)
+            }
+            DispatchQueue.main.async {
+                working = false
+                if good {
+                    applied = link
+                    outcome = "Liaison vérifiée."
+                } else {
+                    failed = link
+                    restore(state, sharing: sharing)
+                    outcome = "Échec : pas de connexion vérifiée. Réglages précédents rétablis."
+                    before = nil
+                }
+                refresh()
+            }
+        }
+    }
+
+    private func restore(_ state: LinkRunner.Before, sharing: Bool) {
+        let model = model
+        LinkRunner.reorder(state.order) { model.run($0, $1) }
+        guard sharing else { return }
+        model.stop()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+            model.mode = state.mode
+            if state.apRunning { model.start() } else if state.clientRunning { model.startClient() }
+        }
+    }
+
+    private func reset() {
+        if let state = before {
+            let sharing = applied.map { if case .share = action(for: $0) { return true } else { return false } } ?? false
+            restore(state, sharing: sharing)
+        }
+        before = nil
+        applied = nil
+        failed = nil
+        outcome = ""
+        links = []
+        from = nil
     }
 
     /// An arrowhead on the quadratic curve a-c-b, pointing toward b.
@@ -409,9 +568,10 @@ struct ConnectionsView: View {
                 ports = found
                 keys = plugged
                 if !switching { keyFirst = first }
-                let ids = Set(found.map(\.id) + ["mac"])
+                let ids = Set(found.map(\.id) + plugged.map(\.id) + ["mac"])
                 if let start = from, !ids.contains(start) { from = nil }
-                links.removeAll { !ids.contains($0.from) || !ids.contains($0.to) }
+                /* The active link stays listed so that it can be undone. */
+                links.removeAll { $0 != applied && (!ids.contains($0.from) || !ids.contains($0.to)) }
             }
         }
     }
