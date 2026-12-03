@@ -565,6 +565,10 @@ struct ConnectionsView: View {
             let plugged = Key.plugged { model.run($0, $1) }
             let first = ServiceOrder.names { model.run($0, $1) }.first == "Network Manager"
             DispatchQueue.main.async {
+                /* The driver extension's interface stays in macOS without a
+                   key: it leads nowhere then, so it is not shown. */
+                let driven = plugged.contains { $0.service != nil }
+                let found = found.filter { driven || $0.name != "Network Manager" }
                 ports = found
                 keys = plugged
                 if !switching { keyFirst = first }
