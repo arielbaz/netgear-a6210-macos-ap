@@ -16,7 +16,8 @@ static const uint8_t rates_5g[] = { 0x8c, 0x12, 0x98, 0x24, 0xb0, 0x48, 0x60,
 #define OUR_HT_CAP		0x01ef	/* LDPC, 40 MHz, SGI, STBC */
 #define OUR_HT_CAP_40		0x0002
 #define OUR_HT_AMPDU		0x17	/* 64 KiB, 4 us density */
-#define OUR_VHT_CAP		0x338001b0u
+/* Trial: A-MPDU length exponent 3 (64 KB) as Linux mt76, was 7. */
+#define OUR_VHT_CAP		0x318001b0u
 #define OUR_VHT_MCS_MAP		0xfffa	/* two streams, MCS 0-9 */
 
 bool wlan_mfp_active(const wlan *w)
