@@ -825,6 +825,17 @@ int wlan_set_key(wlan *w, enum wlan_key_alg alg, bool pairwise,
 
 /* Timers */
 
+/* USB register work shares the receive thread: report when it holds it up. */
+#define SLOW_POLL_MS 5
+
+static void report_slow(wlan *w, const char *what, uint64_t start)
+{
+	uint64_t ms = wlan_now(w) - start;
+
+	if (ms >= SLOW_POLL_MS)
+		wlan_log(w, "slow %s: %u ms", what, (unsigned)ms);
+}
+
 static void sooner(uint64_t *next, uint64_t t)
 {
 	if (t && t < *next)
@@ -961,19 +972,29 @@ uint64_t wlan_poll(wlan *w)
 				sooner(&next,
 				       reorder_expire(&w->reorder[tid], now));
 	}
-	if (w->state == WLAN_ASSOCIATED)
+	if (w->state == WLAN_ASSOCIATED) {
+		uint64_t start = wlan_now(w);
+
 		poll_tx_status(w, now);
+		report_slow(w, "transmit status read", start);
+	}
 	if (w->state == WLAN_ASSOCIATED && !w->scan.active) {
 		if (now >= w->next_calib) {
 			w->next_calib = now + CALIB_INTERVAL_MS;
+			uint64_t start = wlan_now(w);
+
 			mt_dev_calibrate(w->dev, w->signal);
+			report_slow(w, "calibration", start);
 		}
 		poll_tx_ba(w, now);
 		poll_beacon_loss(w, now);
 	}
 	if (now >= w->next_maccheck) {
 		w->next_maccheck = now + MACCHECK_INTERVAL_MS;
+		uint64_t start = wlan_now(w);
+
 		mt_dev_mac_check(w->dev);
+		report_slow(w, "MAC check", start);
 	}
 
 	if (w->scan.active)
