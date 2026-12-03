@@ -6,6 +6,8 @@ set -euo pipefail
 trap 'echo "start.sh: echec ligne $LINENO: $BASH_COMMAND"' ERR
 [ "$(id -u)" = 0 ] || { echo "Lancer avec sudo"; exit 1; }
 cd "$(dirname "$0")/.."
+# The card mode's own interface goes away with it: it cannot be what is shared.
+CARD=$(build/mt76cli -p /var/run/mt76 -i mt76 raw STATUS-DRIVER 2>/dev/null | sed -n 's/^ifname=//p' || true)
 pkill -9 -f scripts/mt76-up.sh || true	# client mode off, or it holds the adapter
 pkill -9 -x mt76wland || true
 pkill -x hostapd && sleep 3 || true
@@ -22,7 +24,12 @@ if [ ! -f build/ap/ap.conf ]; then	# first run: random password
 	[ -z "${COUNTRY:-}" ] || echo "country_code=$COUNTRY" >> build/ap/ap.conf )
 	[ -z "${SUDO_USER:-}" ] || chown "$SUDO_USER" build/ap/ap.conf
 fi
-OUT=$(route -n get default | awk '/interface:/{print $2}')
+# Wait for the default route to leave the adapter that is about to serve.
+for _ in $(seq 15); do
+	OUT=$(route -n get default 2>/dev/null | awk '/interface:/{print $2}' || true)
+	[ -n "$OUT" ] && [ "$OUT" != "$CARD" ] && break
+	OUT=""; sleep 1
+done
 [ -n "$OUT" ] || { echo "Le Mac n'a pas de connexion Internet"; exit 1; }
 DNS=$(scutil --dns | awk '/nameserver\[0\]/ && $3 ~ /^[0-9]+\./ && $3 !~ /^127\./ {print $3; exit}' || true)
 FWD=$(sysctl -n net.inet.ip.forwarding)
