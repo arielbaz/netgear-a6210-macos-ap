@@ -1,100 +1,72 @@
-<img src="docs/icon.png" width="120" align="right" alt="Wi-Fi Repeater">
+<img src="docs/icon.png" width="120" align="right" alt="Network Manager">
 
-# Netgear A6210 Wi-Fi access point for macOS (Apple silicon)
+# Network Manager: USB Wi-Fi adapters on macOS (Apple silicon)
 
-The project has two separate parts:
+Network Manager aims to make USB Wi-Fi adapters usable on the Mac, with one
+menu bar application and one driver backend per chip family. User space and
+DriverKit only: no kernel extension, SIP stays on. The project is experimental.
+
+- **Wi-Fi card**: the adapter joins a network.
+- **Access point / repeater**: share the Mac's connection over Wi-Fi (DHCP, NAT,
+  WPS).
+- **Connections**: see the Mac's network interfaces and connected devices, and
+  choose whether the Mac's Internet goes through the adapter first.
+- **Routing other networks** (Ethernet to Wi-Fi and back): a goal. The arrows of
+  the Connections tab are a diagram only and do not change any route yet;
+  `scripts/route.sh` holds routing helpers.
+
+## Tried adapters
+
+| Adapter | Chip | USB ID | State |
+|---|---|---|---|
+| Netgear A6210 | MediaTek MT7612U | `0846:9053` | Driver included. Card and access point modes work; receive speed in card mode is still well below the Mac's own Wi-Fi |
+| "802.11ac NIC" | Realtek RTL8811CU | `0bda:c811` | **Experiment only, no driver in this repository** |
+
+Speeds and how to add an adapter (French): [docs/06-ajouter-une-cle.md](docs/06-ajouter-une-cle.md).
+
+The application can import a JSON **description** of an adapter to name it. This
+loads no code: it does not add a driver.
+
+## How it is organised
 
 | Part | What it does | Docs |
 |---|---|---|
-| **1. The USB key** | firmware, radio, 802.11, transmit/receive | [docs/01-la-cle.md](docs/01-la-cle.md) |
-| **2. How it is used** | access point / repeater, Wi-Fi client card, DHCP, NAT, and the macOS Network settings / Internet Sharing integration (blocked) | [docs/02-modes-et-routage.md](docs/02-modes-et-routage.md) |
+| **1. The adapter** | firmware, radio, 802.11, transmit/receive | [docs/01-la-cle.md](docs/01-la-cle.md) |
+| **2. How it is used** | access point, Wi-Fi card, DHCP, NAT, macOS Network settings | [docs/02-modes-et-routage.md](docs/02-modes-et-routage.md) |
 
-Turns a **Netgear A6210** USB adapter (MediaTek MT7612U, `0846:9053`) into
-either a **second Wi-Fi card** for the Mac or a **Wi-Fi access point / repeater**
-that shares the Mac's connection. User space only: no kernel extension, SIP
-stays on.
+The built-in backend is based on [mt76-osx](https://github.com/mt76-osx/mt76-osx)
+(see [README.mt76-osx.md](README.mt76-osx.md)), the Linux `mt76` driver and
+[hostapd](https://w1.fi/hostapd/). File names and install paths still carry the
+earlier names (`Wi-Fi Repeater.app`, `a6210-ap`).
 
-## Uninstall
+## Other MediaTek MT76x2U adapters
 
-```sh
-sudo "/Applications/Wi-Fi Repeater.app/Contents/Resources/payload/ap/uninstall.sh"
-# add --purge to erase the saved settings in /Users/Shared/A6210AP
-```
+The MediaTek backend also recognises these USB IDs. They are **untested**. Check
+the USB ID, not just the model name. Reports are welcome.
 
-## Two modes
-
-- **Wi-Fi card** (default): the key joins a network as a station. It gets a DHCP
-  lease, configures a real `utun` interface (visible in System Settings >
-  Network) and, if asked, the default route. A scan list with hidden SSIDs
-  filtered and a join dialog live in the menu bar panel.
-- **Access point / repeater**: hostapd serves the network, with its own DHCP
-  (up to 127 clients, MAC reservations), NAT through `pf`, WPS push button and
-  the same-SSID repeater option.
-
-Both modes are started by the root service, so no password is asked once the
-package is installed. Routing helpers live in `scripts/route.sh`.
-
-Built on [mt76-osx](https://github.com/mt76-osx/mt76-osx) (USB and hardware
-layer, see [README.mt76-osx.md](README.mt76-osx.md)), the Linux `mt76` driver
-and [hostapd](https://w1.fi/hostapd/).
-
-## Compatible adapters
-
-The driver recognises these MediaTek MT76x2U USB IDs. Only the A6210 has been tried with this project; the others should work but are **untested**. Check the USB ID, not just the model name: other hardware revisions may use another chip. Reports are welcome.
-
-| USB ID | Adapter | Status |
-|---|---|---|
-| `0846:9053` | Netgear A6210 | **tested** |
-| `0846:9014` | Netgear WNDA3100v3 | untested |
-| `0b05:1833` | Asus USB-AC54 | untested |
-| `0b05:17eb` | Asus USB-AC55 | untested |
-| `0b05:180b` | Asus USB-N53 B1 | untested |
-| `0e8d:7612` | Generic MT7612U (Alfa AWUS036ACM, Aukey USBAC1200, ...) | untested |
-| `0e8d:7632` | HC-M7662BU1 | untested |
-| `057c:8503` | AVM FRITZ!WLAN AC860 | untested |
-| `7392:b711` | Edimax EW-7722UAC | untested |
-| `056e:400a` | ELECOM WDC-867SU3S | untested |
-| `0471:2126` | LiteOn WN4516R | untested |
-| `0471:7600` | LiteOn WN4519R | untested |
-| `2c4e:0103` | Mercury UD13 | untested |
-| `2357:0137` | TP-Link TL-WDN6200 | untested |
-| `045e:02e6` | Xbox One Wireless Adapter | untested |
-| `045e:02fe` | Xbox One Wireless Adapter | untested |
-
-## Uninstall
-
-```sh
-sudo "/Applications/Wi-Fi Repeater.app/Contents/Resources/payload/ap/uninstall.sh"
-# add --purge to erase the saved settings in /Users/Shared/A6210AP
-```
-
-## Two modes, one menu
-
-- **Access point**: share the Mac's connection over Wi-Fi.
-- **Second Wi-Fi card**: join another network with the adapter (the client mode
-  of mt76-osx; pick networks with its MT76 app or `mt76ctl`).
-
-## Status: experimental
-
-| Feature | State |
+| USB ID | Adapter |
 |---|---|
-| AP: WPA2-PSK, DHCP, NAT | works (tested on 2.4 GHz legacy rates, 5-10 Mbit/s) |
-| AP: 5 GHz, 80 MHz, Wi-Fi 4/5, transmit aggregation | written, **not yet tested** |
-| Menu: start/stop, name and password, WPS, client mode | written, **not yet tested** |
-| Client mode itself | upstream mt76-osx; not retested here |
-| Several AP clients, receive aggregation, 2.4 GHz switch | not done |
-| Entry in System Settings > Network (DriverKit) | Ethernet interface, tested on one Mac with development signing; not in the package |
+| `0846:9014` | Netgear WNDA3100v3 |
+| `0b05:1833` | Asus USB-AC54 |
+| `0b05:17eb` | Asus USB-AC55 |
+| `0b05:180b` | Asus USB-N53 B1 |
+| `0e8d:7612` | Generic MT7612U (Alfa AWUS036ACM, Aukey USBAC1200, ...) |
+| `0e8d:7632` | HC-M7662BU1 |
+| `057c:8503` | AVM FRITZ!WLAN AC860 |
+| `7392:b711` | Edimax EW-7722UAC |
+| `056e:400a` | ELECOM WDC-867SU3S |
+| `0471:2126` | LiteOn WN4516R |
+| `0471:7600` | LiteOn WN4519R |
+| `2c4e:0103` | Mercury UD13 |
+| `2357:0137` | TP-Link TL-WDN6200 |
+| `045e:02e6` | Xbox One Wireless Adapter |
+| `045e:02fe` | Xbox One Wireless Adapter |
 
-## Adapters
+## macOS package (older version)
 
-Tested: Netgear A6210. The hardware layer also lists other MT7612U / MT76x2U
-adapters (see `daemon/usb/mt_usb.m`); they are untested in access point mode.
-Reports are welcome.
-
-## Install in one click (macOS package)
-
-Download `A6210-AP-0.2.0.pkg` from the
-[release](https://github.com/arielbaz/netgear-a6210-macos-ap/releases), open it
+The published package predates the current application and does not include the
+DriverKit extension. Download `A6210-AP-0.2.0.pkg` from the
+[release](https://github.com/arielbaz/network-manager-macos/releases), open it
 and follow the Installer. It puts **Wi-Fi Repeater** in Applications and the
 root helper in `/Library/PrivilegedHelperTools`, with the default settings in
 `/Users/Shared/A6210AP`.
@@ -103,10 +75,17 @@ The package is not signed or notarized: on a downloaded copy, macOS asks once to
 open it (right-click → Open, or `xattr -d com.apple.quarantine A6210-AP-0.2.0.pkg`).
 Build it yourself with `scripts/make-pkg.sh`.
 
+## Uninstall
+
+```sh
+sudo "/Applications/Wi-Fi Repeater.app/Contents/Resources/payload/ap/uninstall.sh"
+# add --purge to erase the saved settings in /Users/Shared/A6210AP
+```
+
 ## Menu bar app
 
 ```sh
-ap/menu.sh        # builds and installs "Wi-Fi Repeater" in /Applications
+ap/menu.sh        # builds and installs the app in /Applications
 ```
 
 From the menu, **Wi-Fi repeater: same SSID as the Mac** makes the access point
@@ -133,7 +112,7 @@ reserve=AA:BB:CC:DD:EE:FF=192.168.77.50
 The network stays 192.168.77.0/24 with the gateway on 192.168.77.1, matching the
 `feth` pair that `start.sh` creates.
 
-## Other adapters
+## Writing a backend
 
 Step-by-step guide (French), tried keys and measured speeds: [docs/06-ajouter-une-cle.md](docs/06-ajouter-une-cle.md).
 
@@ -197,8 +176,7 @@ use only channels allowed where you are.
 - The TIM bitmap announces a single association ID, so buffered frames for
   sleeping clients beyond the first are delivered late.
 - Many simultaneous clients and receive aggregation are untested under load.
-- The card mode associates and asks for a lease, but the lease was not yet
-  observed on hardware (the daemon logs DHCP attempts to `/var/log/a6210-card.log`).
+- In card mode, receive speed is far below the Mac's own Wi-Fi.
 - `start.sh` runs a binary from your own folder as root: development only.
 - The client can reach services listening on the Mac.
 

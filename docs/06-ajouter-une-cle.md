@@ -17,6 +17,7 @@ Guide pratique. Le contrat technique est détaillé dans
 |---|---|---|
 | Wi-Fi interne du Mac | 215-235 Mbit/s | 107-143 Mbit/s |
 | MT7612U, mode carte | 1-5 Mbit/s | environ 3 Mbit/s |
+| MT7612U, mode carte, 5 GHz, A-MPDU limité à 64 Ko (une série de 3) | 12-33 Mbit/s | non mesurée |
 | RTL8811CU, essai 5 GHz 802.11n | 4-9 Mbit/s | 5-7 Mbit/s |
 
 Le projet d'origine annonce 275-363 Mbit/s en réception pour le MT7612U en
