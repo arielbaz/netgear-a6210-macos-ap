@@ -41,6 +41,7 @@ final class DashboardModel: ObservableObject {
     @Published var joinPassword = ""
     private var lastLink: String?
     private var lastRoam = Date.distantPast
+    private var lastForce = Date.distantPast
     var menuOpen = false
     /// Joining and leaving wait for the daemon: apart from scans and commands.
     private let linkQueue = DispatchQueue(label: "a6210.link", qos: .userInitiated)
@@ -226,12 +227,41 @@ final class DashboardModel: ObservableObject {
     /// At most every five minutes, so that a poor 5 GHz link is not retried
     /// over and over.
     private func preferFiveGHz() {
+        if UserDefaults.standard.bool(forKey: "force5GHz") {
+            applyForceFiveGHz()
+            return
+        }
         guard clientRunning, connectedSSID != nil, connectingSSID == nil, !busy,
               UserDefaults.standard.object(forKey: "prefer5GHz") as? Bool ?? true,
               Date().timeIntervalSince(lastRoam) > 300 else { return }
         linkQueue.async { [weak self] in
             guard (try? Client().preferFiveGHz()) == true else { return }
             DispatchQueue.main.async { self?.lastRoam = Date() }
+        }
+    }
+
+    /// Forced mode: the card must not stay on 2.4 GHz. Given up, and said so,
+    /// when 5 GHz cannot be joined, so that the connection is not lost.
+    func applyForceFiveGHz() {
+        guard clientRunning, connectedSSID != nil, connectingSSID == nil, !busy,
+              Date().timeIntervalSince(lastForce) > 30 else { return }
+        lastForce = Date()
+        linkQueue.async { [weak self] in
+            guard let joined = try? Client().forceFiveGHz(), !joined else { return }
+            DispatchQueue.main.async {
+                UserDefaults.standard.set(false, forKey: "force5GHz")
+                self?.message = "5 GHz inaccessible : retour automatique aux deux bandes."
+            }
+        }
+    }
+
+    func setForceFiveGHz(_ on: Bool) {
+        message = nil
+        if on {
+            lastForce = .distantPast
+            applyForceFiveGHz()
+        } else {
+            linkQueue.async { try? Client().allowBothBands() }
         }
     }
 
@@ -817,6 +847,30 @@ struct MainWindow: View {
         return NSImage(cgImage: cg, size: NSSize(width: image.extent.width, height: image.extent.height))
     }
 
+    /// Writes the code as a PNG, with the white margin scanners need.
+    private func saveQRCode() {
+        guard let code = qrCode() else { return }
+        let margin: CGFloat = 32
+        let side = Int(code.size.width + 2 * margin)
+        guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: side, pixelsHigh: side,
+                                            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+              let context = NSGraphicsContext(bitmapImageRep: bitmap) else { return }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        context.imageInterpolation = .none
+        NSColor.white.setFill()
+        NSRect(x: 0, y: 0, width: side, height: side).fill()
+        code.draw(in: NSRect(x: margin, y: margin, width: code.size.width, height: code.size.height))
+        NSGraphicsContext.restoreGraphicsState()
+        guard let png = bitmap.representation(using: .png, properties: [:]) else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.png]
+        panel.nameFieldStringValue = "QR \(model.editSSID.replacingOccurrences(of: "/", with: "-")).png"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do { try png.write(to: url) } catch { model.message = error.localizedDescription }
+    }
+
     var body: some View {
         TabView {
             saved.tabItem { Text("Réseaux enregistrés") }
@@ -952,6 +1006,17 @@ struct MainWindow: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                Button {
+                    saveQRCode()
+                } label: {
+                    HStack {
+                        Text("Télécharger le QR code")
+                        Spacer()
+                        Image(systemName: "square.and.arrow.down")
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
             devices
         }
@@ -1018,6 +1083,7 @@ struct AddressingView: View {
     @State private var importResult = ""
     @AppStorage("iconStyle") private var iconStyle = "auto"
     @AppStorage("prefer5GHz") private var prefer5GHz = true
+    @AppStorage("force5GHz") private var force5GHz = false
 
     private struct DriverDescription: Decodable {
         let name: String
@@ -1136,8 +1202,12 @@ struct AddressingView: View {
             }
             Section {
                 Toggle("Préférer le 5 GHz", isOn: $prefer5GHz)
+                    .disabled(force5GHz)
+                Toggle("Forcer le 5 GHz", isOn: $force5GHz)
+                    .onChange(of: force5GHz) { _, on in model.setForceFiveGHz(on) }
+                if let message = model.message { Text(message).foregroundStyle(.secondary) }
             } footer: {
-                Text("Quitte le 2,4 GHz quand le même réseau est bien reçu en 5 GHz (-70 dBm ou mieux).")
+                Text("Préférer : quitte le 2,4 GHz si le 5 GHz est bien reçu (-70 dBm ou mieux). Forcer : 5 GHz même avec un signal faible ; retour aux deux bandes s'il est inaccessible.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section {

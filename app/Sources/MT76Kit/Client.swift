@@ -200,6 +200,38 @@ public final class Client {
         return true
     }
 
+    /// Restricts the current network to 5 GHz and reconnects. If that does not
+    /// connect in time, both bands are allowed again and false is returned.
+    public func forceFiveGHz(timeout: TimeInterval = 20) throws -> Bool {
+        let now = try status()
+        guard now["wpa_state"] == "COMPLETED", let id = now["id"].flatMap({ Int($0) }) else {
+            throw ControlError("not connected")
+        }
+        try control.command("SET_NETWORK \(id) freq_list \(Self.fiveGHz)")
+        if Int(now["freq"] ?? "").map({ $0 > 5000 }) == true { return true }
+        try control.command("REASSOCIATE")
+        let deadline = Date().addingTimeInterval(timeout)
+        while deadline.timeIntervalSinceNow > 0 {
+            Thread.sleep(forTimeInterval: 1)
+            let state = try status()
+            if state["wpa_state"] == "COMPLETED", let f = Int(state["freq"] ?? ""), f > 5000 { return true }
+        }
+        try allowBothBands()
+        try control.command("REASSOCIATE")
+        return false
+    }
+
+    /// Undoes forceFiveGHz on every saved network.
+    public func allowBothBands() throws {
+        let all = "2412 2417 2422 2427 2432 2437 2442 2447 2452 2457 2462 2467 2472 " + Self.fiveGHz
+        for network in try savedNetworks() {
+            try control.command("SET_NETWORK \(network.id) freq_list \(all)")
+        }
+    }
+
+    private static let fiveGHz = "5180 5200 5220 5240 5260 5280 5300 5320 5500 5520 5540 5560 "
+        + "5580 5600 5620 5640 5660 5680 5700 5720 5745 5765 5785 5805 5825"
+
     public func savedNetworks() throws -> [SavedNetwork] {
         try control.request("LIST_NETWORKS").split(separator: "\n").dropFirst().compactMap {
             let fields = $0.split(separator: "\t", omittingEmptySubsequences: false)
