@@ -991,8 +991,11 @@ static void * mtap_init(struct hostapd_data *hapd, struct wpa_init_params *param
 	eloop_register_read_sock(ap->pipe[0], mtap_receive, ap, NULL);
 	eloop_register_timeout(0, 100000, mtap_beacon, ap, NULL);
 	/* Only on the adapter where the bit was observed. */
-	if (strstr(mt_usb_description(ap->usb), "0846:9053"))
+	if (strstr(mt_usb_description(ap->usb), "0846:9053")) {
+		/* The line can read as pressed at start: wait for a release first. */
+		ap->button_down = true;
 		eloop_register_timeout(0, 200000, mtap_button, ap, NULL);
+	}
 	return ap;
 fail:
 	if (ap->usb)
