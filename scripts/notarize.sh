@@ -15,7 +15,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 VERSION="$(tr -d ' \n' < VERSION)"
-APP="build/pkg/root/Applications/Wi-Fi Repeater.app"
+APP="build/pkg/root/Applications/USB Wi-Fi Network Manager.app"
 PKG="dist/A6210-AP-$VERSION.pkg"
 PROFILE="${NOTARY_PROFILE:-a6210-notary}"
 : "${MACOS_APP_ID:?set MACOS_APP_ID to the Developer ID Application identity}"

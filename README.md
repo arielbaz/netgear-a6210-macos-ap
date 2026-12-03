@@ -1,8 +1,8 @@
-<img src="docs/icon.png" width="120" align="right" alt="Network Manager">
+<img src="docs/icon.png" width="120" align="right" alt="USB Wi-Fi Network Manager">
 
-# Network Manager: USB Wi-Fi adapters on macOS (Apple silicon)
+# USB Wi-Fi Network Manager for macOS (Apple silicon)
 
-Network Manager aims to make USB Wi-Fi adapters usable on the Mac, with one
+USB Wi-Fi Network Manager aims to make USB Wi-Fi adapters usable on the Mac, with one
 menu bar application and one driver backend per chip family. User space and
 DriverKit only: no kernel extension, SIP stays on. The project is experimental.
 
@@ -37,7 +37,7 @@ loads no code: it does not add a driver.
 The built-in backend is based on [mt76-osx](https://github.com/mt76-osx/mt76-osx)
 (see [README.mt76-osx.md](README.mt76-osx.md)), the Linux `mt76` driver and
 [hostapd](https://w1.fi/hostapd/). File names and install paths still carry the
-earlier names (`Wi-Fi Repeater.app`, `a6210-ap`).
+earlier names (`a6210-ap`).
 
 ## Other MediaTek MT76x2U adapters
 
@@ -66,7 +66,7 @@ the USB ID, not just the model name. Reports are welcome.
 
 The published package predates the current application and does not include the
 DriverKit extension. Download `A6210-AP-0.2.0.pkg` from the
-[release](https://github.com/arielbaz/network-manager-macos/releases), open it
+[release](https://github.com/arielbaz/usb-wifi-network-manager/releases), open it
 and follow the Installer. It puts **Wi-Fi Repeater** in Applications and the
 root helper in `/Library/PrivilegedHelperTools`, with the default settings in
 `/Users/Shared/A6210AP`.
@@ -78,7 +78,7 @@ Build it yourself with `scripts/make-pkg.sh`.
 ## Uninstall
 
 ```sh
-sudo "/Applications/Wi-Fi Repeater.app/Contents/Resources/payload/ap/uninstall.sh"
+sudo "/Applications/USB Wi-Fi Network Manager.app/Contents/Resources/payload/ap/uninstall.sh"
 # add --purge to erase the saved settings in /Users/Shared/A6210AP
 ```
 

@@ -11,7 +11,7 @@ VERSION="$(tr -d ' \n' < VERSION)"
 ROOT="$(pwd)"
 BUILD="$ROOT/build/pkg"
 AP_ROOT=/Users/Shared/A6210AP
-APP="$BUILD/root/Applications/Wi-Fi Repeater.app"
+APP="$BUILD/root/Applications/USB Wi-Fi Network Manager.app"
 PAYLOAD="$APP/Contents/Resources/payload"
 
 [ -x "$ROOT/build/ap/hostapd" ] || { echo "run ap/build.sh first" >&2; exit 1; }
@@ -27,8 +27,8 @@ cat > "$APP/Contents/Info.plist" <<PL
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>WiFiRepeater</string>
 <key>CFBundleIdentifier</key><string>io.github.a6210ap</string>
-<key>CFBundleName</key><string>Network Manager</string>
-<key>CFBundleDisplayName</key><string>Network Manager</string>
+<key>CFBundleName</key><string>USB Wi-Fi Network Manager</string>
+<key>CFBundleDisplayName</key><string>USB Wi-Fi Network Manager</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSUIElement</key><true/>
 <key>CFBundleIconFile</key><string>AppIcon</string>
@@ -55,7 +55,7 @@ chmod 755 "$PAYLOAD/ap/"*.sh "$PAYLOAD/scripts/"*.sh \
 cat > "$BUILD/scripts/postinstall" <<'POST'
 #!/bin/bash
 set -e
-PAYLOAD="/Applications/Wi-Fi Repeater.app/Contents/Resources/payload"
+PAYLOAD="/Applications/USB Wi-Fi Network Manager.app/Contents/Resources/payload"
 CONF=/Users/Shared/A6210AP
 USER_NAME=$(stat -f %Su /dev/console)
 mkdir -p "$CONF/build/ap" "$CONF/ap"

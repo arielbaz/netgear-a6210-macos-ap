@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Removes everything the package installed. The saved settings are kept
 # unless --purge is given.
-#   sudo "/Applications/Wi-Fi Repeater.app/Contents/Resources/payload/ap/uninstall.sh" [--purge]
+#   sudo "/Applications/USB Wi-Fi Network Manager.app/Contents/Resources/payload/ap/uninstall.sh" [--purge]
 set -u
 [ "$(id -u)" = 0 ] || { echo "Lancer avec sudo"; exit 1; }
 DIR=/Library/PrivilegedHelperTools/a6210-ap
@@ -18,7 +18,7 @@ pfctl -q -a com.apple/a6210-routing -F all 2>/dev/null || true
 launchctl bootout "system/$ID" 2>/dev/null || true
 rm -f "$PLIST"
 rm -rf "$DIR"
-rm -rf "/Applications/Wi-Fi Repeater.app"
+rm -rf "/Applications/USB Wi-Fi Network Manager.app"
 if [ "${1:-}" = "--purge" ]; then
 	rm -rf "$CONF"
 	echo "Service, application et réglages supprimés."

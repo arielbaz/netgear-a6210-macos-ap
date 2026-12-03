@@ -174,7 +174,7 @@ struct RepeaterApp: App {
             }
         }
         .menuBarExtraStyle(.window)
-        Window("Network Manager", id: "main") {
+        Window("USB Wi-Fi Network Manager", id: "main") {
             MainWindow(model: model)
         }
         .defaultLaunchBehavior(.suppressed)
