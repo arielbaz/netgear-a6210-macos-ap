@@ -57,6 +57,8 @@ struct netif *netif_feth_create(const uint8_t mac[6], netif_log_cb log,
 				char *err, size_t errlen);
 struct netif *netif_dext_create(const uint8_t mac[6], netif_log_cb log,
 				char *err, size_t errlen);
+/* The address of the extension's interface, if it already exists. */
+bool netif_dext_mac(uint8_t mac[6]);
 struct netif *netif_utun_create(const uint8_t mac[6], netif_log_cb log,
 				char *err, size_t errlen);
 

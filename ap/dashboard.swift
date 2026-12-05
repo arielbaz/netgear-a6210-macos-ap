@@ -657,6 +657,8 @@ struct Dashboard: View {
             .frame(height: min(max(listHeight, 40), 360))
             .scrollBounceBehavior(.basedOnSize)
             Divider().padding(.horizontal, 14)
+            PhoneRow()
+            Divider().padding(.horizontal, 14)
             VStack(spacing: 0) {
                 MenuRow(action: {
                     openWindow(id: "main")

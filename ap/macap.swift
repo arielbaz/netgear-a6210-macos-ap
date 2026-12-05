@@ -94,6 +94,45 @@ struct MacAPSection: View {
     }
 }
 
+/// Android USB tethering (RNDIS), run by the root helper (usbtether/):
+/// one switch in the menu, and what it is doing underneath.
+struct PhoneRow: View {
+    @AppStorage("phoneTether") private var on = false
+    @State private var status = ""
+    private let tick = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text("Téléphone par câble USB")
+                Spacer()
+                Toggle("", isOn: Binding(get: { on }, set: { want in
+                    on = want
+                    try? (want ? "phone\n" : "phonestop\n")
+                        .write(toFile: MacAP.helper + "/inbox/req", atomically: true, encoding: .utf8)
+                    refresh()
+                }))
+                .toggleStyle(.switch).controlSize(.mini).labelsHidden()
+            }
+            if on { Text(status).font(.caption).foregroundStyle(.secondary) }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+        .onAppear(perform: refresh)
+        .onReceive(tick) { _ in if on { refresh() } }
+    }
+
+    private func refresh() {
+        let log = (try? String(contentsOfFile: "/var/log/a6210-phone.log", encoding: .utf8)) ?? ""
+        let last = log.split(separator: "\n").last.map(String.init) ?? ""
+        switch last {
+        case "connected": status = "Connecté"
+        case let l where l.contains("another program"): status = "Téléphone occupé : quitte TetherKit"
+        default: status = "Branche le téléphone et active « Modem USB »"
+        }
+    }
+}
+
 /// The access point password stays in the user's keychain, not in preferences.
 enum Keychain {
     static let service = "USB Wi-Fi Network Manager"

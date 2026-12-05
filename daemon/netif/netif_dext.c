@@ -223,6 +223,28 @@ static io_service_t find_service(void)
 	return IOServiceGetMatchingService(kIOMainPortDefault, match);
 }
 
+bool netif_dext_mac(uint8_t mac[6])
+{
+	io_service_t service = find_service();
+	CFTypeRef data;
+	bool ok = false;
+
+	if (!service)
+		return false;
+	data = IORegistryEntrySearchCFProperty(
+		service, kIOServicePlane, CFSTR("IOMACAddress"),
+		kCFAllocatorDefault, kIORegistryIterateRecursively);
+	if (data && CFGetTypeID(data) == CFDataGetTypeID() &&
+	    CFDataGetLength(data) == 6) {
+		memcpy(mac, CFDataGetBytePtr(data), 6);
+		ok = true;
+	}
+	if (data)
+		CFRelease(data);
+	IOObjectRelease(service);
+	return ok;
+}
+
 struct netif *netif_dext_create(const uint8_t mac[6], netif_log_cb log,
 				char *err, size_t errlen)
 {

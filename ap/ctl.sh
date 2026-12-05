@@ -27,6 +27,7 @@ start)
 stop) pkill -x hostapd || true; sleep 1; pkill -9 -x hostapd || true ;;
 wps) build/ap/hostapd_cli -p "$DIR/build/ap/ctrl" -i mtap0 wps_pbc ;;
 card)
+	pkill -f usbtether/run.sh || true; pkill -x rndisd || true
 	# Card mode, as root: the daemon and the interface, no password.
 	pkill -9 -x hostapd || true
 	pkill -9 -f scripts/mt76-up.sh || true
@@ -40,6 +41,12 @@ card)
 		MT76_UTUN_ADDR=10.0.0.2 MT76_UTUN_GW=10.0.0.1 MT76_ROUTE_DEFAULT=0 \
 			./scripts/mt76-up.sh --netif utun > /var/log/a6210-card.log 2>&1 < /dev/null &
 	fi ;;
+phone)
+	pkill -f usbtether/run.sh || true; pkill -x rndisd || true
+	# the virtual interface serves one at a time
+	pkill -9 -f scripts/mt76-up.sh || true; pkill -9 -x mt76wland || true
+	./usbtether/run.sh > /var/log/a6210-phone.log 2>&1 < /dev/null & ;;
+phonestop) pkill -f usbtether/run.sh || true; pkill -x rndisd || true ;;
 macap) pkill -f ap/macap.sh || true; ./ap/macap.sh > /var/log/a6210-macap.log 2>&1 < /dev/null & ;;
 macapstop) pkill -f ap/macap.sh || true ;;
 cardstop) pkill -9 -f scripts/mt76-up.sh || true; pkill -9 -x mt76wland || true ;;

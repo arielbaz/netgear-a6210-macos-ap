@@ -11,6 +11,7 @@ PLIST=/Library/LaunchDaemons/$ID.plist
 CONF=/Users/Shared/A6210AP
 
 pkill -9 -x hostapd 2>/dev/null || true
+pkill -f usbtether/run.sh 2>/dev/null || true; pkill -x rndisd 2>/dev/null || true
 pkill -9 -f scripts/mt76-up.sh 2>/dev/null || true
 pkill -9 -x mt76wland 2>/dev/null || true
 pfctl -q -a com.apple/mt76ap -F all 2>/dev/null || true

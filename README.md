@@ -9,6 +9,11 @@ DriverKit only: no kernel extension, SIP stays on. Experimental.
   appears in Network settings as an Ethernet interface.
 - **Access point / repeater**: the adapter shares the Mac's connection (DHCP,
   NAT, WPS, QR code). Mac Wi-Fi in, adapter out = a Wi-Fi repeater.
+- **Android phone by USB cable** (experimental): macOS lacks RNDIS, which
+  Samsung and many phones use for USB tethering. The app speaks it and the
+  phone's Internet arrives on the "Network Manager" interface (one switch in
+  the menu; needs the DriverKit extension, not at the same time as card mode).
+  Tried with a Galaxy S20 FE.
 - **Connections**: draw arrows between interfaces to set which one the Mac uses
   first and which one the adapter shares.
 - **The Mac's own Wi-Fi broadcasts** (experimental, Advanced tab): the built-in
@@ -34,6 +39,7 @@ Apple silicon, Xcode, Homebrew `openssl@3`. No spaces in the path.
 ```sh
 make                  # driver
 ap/build.sh           # hostapd with the access point driver
+usbtether/build.sh    # Android USB tethering
 ap/menu.sh            # builds and installs the app in /Applications
 ap/update-helper.sh   # installs the root helper (asks for the Mac's password)
 ```
