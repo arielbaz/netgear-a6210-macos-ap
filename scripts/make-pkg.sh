@@ -15,10 +15,11 @@ APP="$BUILD/root/Applications/USB Wi-Fi Network Manager.app"
 PAYLOAD="$APP/Contents/Resources/payload"
 
 [ -x "$ROOT/build/ap/hostapd" ] || { echo "run ap/build.sh first" >&2; exit 1; }
+[ -x "$ROOT/build/rndisd" ] || { echo "run usbtether/build.sh first" >&2; exit 1; }
 [ -x "$ROOT/build/mt76wland" ] || { echo "run make daemon first" >&2; exit 1; }
 rm -rf "$BUILD"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$PAYLOAD/ap" \
-	"$PAYLOAD/build/ap" "$PAYLOAD/firmware" "$PAYLOAD/scripts" "$BUILD/scripts"
+	"$PAYLOAD/build/ap" "$PAYLOAD/usbtether" "$PAYLOAD/firmware" "$PAYLOAD/scripts" "$BUILD/scripts"
 
 swiftc -O -parse-as-library ap/menu.swift ap/dashboard.swift ap/connections.swift ap/macap.swift \
 	app/Sources/MT76Kit/Client.swift app/Sources/MT76Kit/ControlSocket.swift -o "$APP/Contents/MacOS/WiFiRepeater"
@@ -40,7 +41,9 @@ mkdir -p "$BUILD/AppIcon.iconset"
 iconutil -c icns "$BUILD/AppIcon.iconset" -o "$APP/Contents/Resources/AppIcon.icns"
 codesign -s - -f "$APP"
 
-cp ap/ctl.sh ap/start.sh ap/reset.sh ap/install-helper.sh ap/uninstall.sh "$PAYLOAD/ap/"
+cp ap/ctl.sh ap/start.sh ap/reset.sh ap/install-helper.sh ap/uninstall.sh ap/macap.sh "$PAYLOAD/ap/"
+cp usbtether/run.sh "$PAYLOAD/usbtether/"
+cp build/rndisd "$PAYLOAD/build/"
 cp build/ap/hostapd build/ap/hostapd_cli "$PAYLOAD/build/ap/"
 cp build/mt76wland build/mt76cli "$PAYLOAD/build/"
 cp scripts/mt76-up.sh scripts/name-interface.sh scripts/route.sh "$PAYLOAD/scripts/"
@@ -49,6 +52,7 @@ for lib in $(otool -L build/ap/hostapd | awk 'NR>1 && $1 !~ /^\/(usr\/lib|System
 done
 cp firmware/*.bin "$PAYLOAD/firmware/"
 chmod 755 "$PAYLOAD/ap/"*.sh "$PAYLOAD/scripts/"*.sh \
+	"$PAYLOAD/usbtether/run.sh" "$PAYLOAD/build/rndisd" \
 	"$PAYLOAD/build/ap/hostapd" "$PAYLOAD/build/ap/hostapd_cli" \
 	"$PAYLOAD/build/mt76wland" "$PAYLOAD/build/mt76cli"
 
