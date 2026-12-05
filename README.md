@@ -2,26 +2,31 @@
 
 # USB Wi-Fi Network Manager for macOS (Apple silicon)
 
-A menu bar app that makes USB Wi-Fi adapters usable on the Mac. User space and
+A menu bar app for **network routing on the Mac**: choose which connection the
+Mac uses and which one it shares, across its Wi-Fi, Ethernet, USB Wi-Fi
+adapters and phones connected by cable (Android and iPhone). User space and
 DriverKit only: no kernel extension, SIP stays on. Experimental.
 
-- **Wi-Fi card**: the adapter joins a network. With the DriverKit extension it
-  appears in Network settings as an Ethernet interface.
-- **Access point / repeater**: the adapter shares the Mac's connection (DHCP,
-  NAT, WPS, QR code). Mac Wi-Fi in, adapter out = a Wi-Fi repeater.
-- **Android phone by USB cable** (experimental): macOS lacks RNDIS, which
-  Samsung and many phones use for USB tethering. The app speaks it and the
-  phone's Internet arrives on the "Network Manager" interface (one switch in
-  the menu; needs the DriverKit extension, not at the same time as card mode).
-  Tried with a Galaxy S20 FE.
 - **Connections**: draw arrows between interfaces to set which one the Mac uses
-  first and which one the adapter shares.
+  first and which one is shared.
+- **Phone by USB cable**:
+  - *iPhone*: macOS drives the connection itself; the app shows it and works
+    with it.
+  - *Android* (experimental): macOS lacks RNDIS, which Samsung and many phones
+    use for USB tethering. The app speaks it and the phone's Internet arrives on
+    the "Network Manager" interface (one switch in the menu; needs the DriverKit
+    extension, not at the same time as card mode). Tried with a Galaxy S20 FE.
 - **The Mac's own Wi-Fi broadcasts** (experimental, Advanced tab): the built-in
-  Wi-Fi becomes an access point while Internet arrives through the adapter or a
-  cable. The built-in chip cannot receive and broadcast at the same time, on
-  any band: for a repeater, the USB adapter is needed.
+  Wi-Fi becomes an access point while Internet arrives through a USB adapter or
+  a cable. The built-in chip cannot receive and broadcast at the same time, on
+  any band: for a repeater, a USB adapter is needed.
+- **USB Wi-Fi adapter as a network card**: it joins a network. With the
+  DriverKit extension it appears in Network settings as an Ethernet interface.
+- **Access point / repeater** with a USB adapter: it shares the Mac's
+  connection (DHCP, NAT, WPS, QR code). Mac Wi-Fi in, adapter out = a Wi-Fi
+  repeater.
 
-## Adapters
+## Supported USB Wi-Fi adapters
 
 | Adapter | Chip | USB ID | State |
 |---|---|---|---|
