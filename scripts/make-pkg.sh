@@ -20,7 +20,7 @@ rm -rf "$BUILD"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$PAYLOAD/ap" \
 	"$PAYLOAD/build/ap" "$PAYLOAD/firmware" "$PAYLOAD/scripts" "$BUILD/scripts"
 
-swiftc -O -parse-as-library ap/menu.swift ap/dashboard.swift ap/connections.swift \
+swiftc -O -parse-as-library ap/menu.swift ap/dashboard.swift ap/connections.swift ap/macap.swift \
 	app/Sources/MT76Kit/Client.swift app/Sources/MT76Kit/ControlSocket.swift -o "$APP/Contents/MacOS/WiFiRepeater"
 cat > "$APP/Contents/Info.plist" <<PL
 <?xml version="1.0" encoding="UTF-8"?>

@@ -9,7 +9,7 @@ umask 077
 t=$(mktemp -d /private/tmp/a6210.XXXXXX)
 trap 'rm -rf "$t"' EXIT
 mkdir -p "$t/ap" "$t/build/ap" "$t/firmware" "$t/scripts"
-cp ap/ctl.sh ap/start.sh ap/install-helper.sh "$t/ap/"
+cp ap/ctl.sh ap/start.sh ap/macap.sh ap/install-helper.sh "$t/ap/"
 cp build/ap/hostapd build/ap/hostapd_cli "$t/build/ap/"
 cp build/mt76wland build/mt76cli "$t/build/"
 cp scripts/mt76-up.sh scripts/name-interface.sh "$t/scripts/"

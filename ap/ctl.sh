@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Root helper run by launchd when the menu drops a request in inbox/.
-# Only start, stop and wps; settings are validated, nothing else is read.
+# Only start, stop, wps, card and macap; settings are validated, nothing else is read.
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin LC_ALL=C OPENSSL_CONF=/dev/null OPENSSL_MODULES=/var/empty
 set -euo pipefail
 DIR="/Library/PrivilegedHelperTools/a6210-ap"
@@ -40,5 +40,7 @@ card)
 		MT76_UTUN_ADDR=10.0.0.2 MT76_UTUN_GW=10.0.0.1 MT76_ROUTE_DEFAULT=0 \
 			./scripts/mt76-up.sh --netif utun > /var/log/a6210-card.log 2>&1 < /dev/null &
 	fi ;;
+macap) pkill -f ap/macap.sh || true; ./ap/macap.sh > /var/log/a6210-macap.log 2>&1 < /dev/null & ;;
+macapstop) pkill -f ap/macap.sh || true ;;
 cardstop) pkill -9 -f scripts/mt76-up.sh || true; pkill -9 -x mt76wland || true ;;
 esac

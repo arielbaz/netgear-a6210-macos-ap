@@ -19,6 +19,7 @@ rm -rf "$DIR"
 mkdir -p "$DIR/ap" "$DIR/build/ap" "$DIR/firmware" "$DIR/inbox" "$DIR/scripts"
 install -m 755 ap/ctl.sh "$DIR/ctl"
 install -m 755 ap/start.sh "$DIR/ap/start.sh"
+install -m 755 ap/macap.sh "$DIR/ap/macap.sh"
 install -m 755 build/ap/hostapd build/ap/hostapd_cli "$DIR/build/ap/"
 # The card mode runs the same daemon from the root folder: no password needed.
 install -m 755 build/mt76wland build/mt76cli "$DIR/build/"

@@ -1200,6 +1200,7 @@ struct AddressingView: View {
                 Button("Appliquer") { apply() }
                 if !result.isEmpty { Text(result).foregroundStyle(.secondary) }
             }
+            MacAPSection()
             Section {
                 Toggle("Préférer le 5 GHz", isOn: $prefer5GHz)
                     .disabled(force5GHz)

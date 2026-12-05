@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 AP_ROOT="${AP_ROOT:-$PWD}"
 APP="build/ap/USB Wi-Fi Network Manager.app"
 mkdir -p "$APP/Contents/MacOS"
-swiftc -O -parse-as-library ap/menu.swift ap/dashboard.swift ap/connections.swift \
+swiftc -O -parse-as-library ap/menu.swift ap/dashboard.swift ap/connections.swift ap/macap.swift \
 	app/Sources/MT76Kit/Client.swift app/Sources/MT76Kit/ControlSocket.swift -o "$APP/Contents/MacOS/WiFiRepeater"
 ICONS=build/ap/AppIcon.iconset
 mkdir -p "$ICONS" "$APP/Contents/Resources"
